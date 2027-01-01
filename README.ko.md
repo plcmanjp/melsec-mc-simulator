@@ -12,6 +12,12 @@ Windows x64에서 가상 PLC 메모리로 MC 3E Binary 통신을 시험합니다
 4. 클라이언트는 같은 설정으로 연결합니다. D0부터 6워드를 문자열로 읽으면 HELLO WORLD가 보입니다. D100은 매초 증가하고 M100부터 여러 비트를 읽으면 2초마다 상태가 바뀝니다.
 5. **서버 중지**를 누르면 연결이 종료되고 클라이언트 쓰기 허용도 해제됩니다. 메모리는 앱 종료까지 남습니다.
 
+## 배포와 통신 규칙
+
+[GitHub Releases](https://github.com/plcmanjp/melsec-mc-simulator/releases/latest)에서 Windows x64 ZIP을 내려받아 전체 압축을 풉니다. 같은 Release의 SHA-256 파일과 ZIP의 해시를 대조할 수 있습니다.
+
+CLI에서 `vplc.exe serve --preset iqr-compat --port 0 --rules examples/reads.json`을 실행하면 허용한 읽기, ZR 용량 경계와 주소별 장애를 시험할 수 있습니다. `trace`로 요청과 응답을 확인합니다. [CLI 사용법](CLI.md)을 참고하세요.
+
 ## 시험 시나리오 편집기
 
 1. **시험 시나리오** 탭에서 **통신 진단 예제**를 선택하면 SD, SM, ZR, M을 확인하는 예제가 표로 열립니다. 직접 작성하려면 **새로 만들기**를 누르고 프리셋을 선택합니다.

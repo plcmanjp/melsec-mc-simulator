@@ -10,6 +10,7 @@ public sealed record ServerOptions(string Address, int Port, bool Tcp = true, bo
     ServoStation? Servo = null)
 {
     public bool QCompatible { get; init; }
+    internal ReadRules? Rules { get; init; }
     internal bool Extended => IqR && !QCompatible && Servo == null;
 }
 
@@ -20,7 +21,8 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     public DeviceMemory Memory { get; } = options.Servo == null ? options.Memory ?? new() : new() { Demo = true };
     public int BoundPort { get; private set; }
     public long WriteRequests => Interlocked.Read(ref writeRequests);
-    private long writeRequests;
+    private long writeRequests, nextConnection;
+    internal readonly ReadTrace Trace = new();
     public event Action<string>? Log;
     // A scenario can cancel its own timed-out read without affecting other clients.
     internal volatile Func<int,CancellationToken>? ObserveProbe;
@@ -140,6 +142,7 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     private async Task Serve(TcpClient client, CancellationToken token)
     {
         using var lease = client;
+        long connection=Interlocked.Increment(ref nextConnection);
         Interlocked.Increment(ref clients);
         try
         {
@@ -159,17 +162,28 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
                 await stream.ReadExactlyAsync(request.AsMemory(9), idle.Token);
                 var probe = ObserveProbe?.Invoke(((IPEndPoint)client.Client.RemoteEndPoint!).Port) ?? default;
                 using var registration = probe.Register(idle.Cancel);
-                var (response, mode) = await Process(request, false, idle.Token);
-                if (mode == Fault.Disconnect) return;
-                if (mode == Fault.Drop) continue;
-                if (mode == Fault.Split)
+                var result = Process(request, false);
+                var (response, mode, delay, _, _, _, _) = result;
+                bool sent=false;
+                try
                 {
-                    await stream.WriteAsync(response.AsMemory(0,5), idle.Token);
-                    await Task.Delay(30, idle.Token);
-                    await stream.WriteAsync(response.AsMemory(5), idle.Token);
+                    if (mode == Fault.Delay) await Task.Delay(delay, idle.Token);
+                    if (mode == Fault.Disconnect) return;
+                    if (mode == Fault.Drop) continue;
+                    if (mode == Fault.Split)
+                    {
+                        await stream.WriteAsync(response.AsMemory(0,5), idle.Token);
+                        await Task.Delay(30, idle.Token);
+                        await stream.WriteAsync(response.AsMemory(5), idle.Token);
+                    }
+                    else await stream.WriteAsync(response, idle.Token);
+                    sent=true;
+                    if (mode == Fault.BadLength) return;
                 }
-                else await stream.WriteAsync(response, idle.Token);
-                if (mode == Fault.BadLength) return;
+                finally
+                {
+                    Finish(result,request,sent,connection);
+                }
                 await Task.Yield();
             }
         }
@@ -188,30 +202,58 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
             {
                 var data = await server.ReceiveAsync(token);
                 if (!data.RemoteEndPoint.Address.Equals(peer) || data.Buffer.Length is < 15 or > Protocol.MaxFrame) continue;
-                var (response, mode) = await Process(data.Buffer, true, token);
-                if (mode is not (Fault.Drop or Fault.Disconnect))
-                    await server.SendAsync(response, data.RemoteEndPoint, token);
+                var result = Process(data.Buffer, true);
+                bool sent=false;
+                try
+                {
+                    if (result.Mode == Fault.Delay) await Task.Delay(result.Delay, token);
+                    if (result.Mode is not (Fault.Drop or Fault.Disconnect))
+                    {
+                        await server.SendAsync(result.Response, data.RemoteEndPoint, token);
+                        sent=true;
+                    }
+                }
+                finally { Finish(result,data.Buffer,sent,0); }
             }
             catch (Exception) when (token.IsCancellationRequested) { return; }
             catch (SocketException ex) { Error(ex.Message); }
         }
     }
 
-    private async Task<(byte[],Fault)> Process(byte[] request, bool datagram, CancellationToken token)
+    private readonly record struct Exchange(byte[] Response, Fault Mode, int Delay, string Reason,
+        long Phase, long Start, string Label);
+
+    private Exchange Process(byte[] request, bool datagram)
     {
         long start = Stopwatch.GetTimestamp();
         Interlocked.Increment(ref requests);
         var command = BinaryPrimitives.ReadUInt16LittleEndian(request.AsSpan(11));
         if (command == 0x1401) Interlocked.Increment(ref writeRequests);
         var mode = command == 0x0401 ? Fault : Fault.None;
-        var response = Protocol.Reply(request, Memory, options.IqR, options.AllowWrites, datagram,
-            mode == Fault.EndCode, out string label, options.Servo, options.Extended);
-        if (mode == Fault.Delay) await Task.Delay(DelayMs, token);
+        int delay=DelayMs;
+        byte[] response;
+        string label;
+        (Fault mode,int delay,string reason) decision;
+        long phase;
+        lock (Trace.Sync)
+        {
+            phase=Trace.Phase;
+            response = Protocol.Reply(request, Memory, options.IqR, options.AllowWrites, datagram,
+                mode == Fault.EndCode, out label, options.Servo, options.Extended, options.Rules, out decision);
+        }
+        if (options.Rules!=null) { mode=decision.mode; delay=decision.delay; }
         if (mode == Fault.BadLength) response[7] ^= 1;
         ushort end = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9));
         if (end != 0 || mode is Fault.Drop or Fault.BadLength or Fault.Disconnect) Interlocked.Increment(ref errors);
-        Notify($"{(datagram ? "UDP" : "TCP")} {label} {end:X4} {mode} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms  RX {Hex(request)}  TX {(mode is Fault.Drop or Fault.Disconnect ? "-" : Hex(response))}");
-        return (response, mode);
+        return new(response,mode,delay,decision.reason,phase,start,label);
+    }
+
+    private void Finish(Exchange result,byte[] request,bool sent,long connection)
+    {
+        var (response,mode,_,reason,phase,start,label)=result;
+        if (options.Rules!=null) Trace.Record(connection,phase,request,sent ? response : null,mode,reason);
+        ushort end=BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9));
+        Notify($"{(connection==0 ? "UDP" : "TCP")} {label} {end:X4} {mode} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms  RX {Hex(request)}  TX {(sent ? Hex(response) : "-")}");
     }
 
     private static string Hex(byte[] data) => data.Length > 48 ? Convert.ToHexString(data,0,48) + "..." : Convert.ToHexString(data);

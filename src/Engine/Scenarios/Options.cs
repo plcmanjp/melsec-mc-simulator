@@ -41,6 +41,12 @@ internal sealed record Options(string Command, string Preset, ServerOptions Serv
         if (transport is not ("tcp" or "udp" or "both")) throw new FormatException("Invalid transport");
         var server = new ServerOptions(host, port, transport != "udp", transport != "tcp",
             writes, peer, preset is "iqr" or "iqr-compat" or "rd77ms2", Servo: servo) { QCompatible = preset == "iqr-compat" };
+        if (serve && Take("--rules") is string path)
+        {
+            if (servo!=null || writes || host!="127.0.0.1" || transport!="tcp")
+                throw new ArgumentException("Rules require a read-only loopback TCP memory server");
+            server=server with { Rules=ReadRules.Load(path,server.Extended) };
+        }
         int? duration = serve && Take("--duration-ms") is string time ? Number(time,1,86400000) : null;
         string? address = command == "inspect" ? Take("--address") ?? throw new ArgumentException("Missing --address") : null;
         int count = command == "inspect" ? Number(Take("--count") ?? "1",1,3584) : 1;

@@ -7,3 +7,5 @@ python -B tests/interoperability.py artifacts/bin/Checks/release/Checks.dll ../m
 ```
 
 Pass the explicit DLL paths if using custom artifact directories. These tests use loopback and ephemeral ports. The server fixture accepts test instructions on its command line and shuts down on stdin EOF. It does not change firewall rules or contact devices.
+
+For read rules, supply a new scratch directory outside the checkout and the executable path. Run `python -B tests/rules_smoke.py <new-directory> <path-to-vplc.exe>`. The test uses loopback connections only.

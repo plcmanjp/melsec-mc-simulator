@@ -4,7 +4,7 @@
 
 A Windows x64 virtual MC 3E Binary server with a Korean desktop interface. Test client software without connecting equipment. A process-local memory map answers requests. There is no forwarding to hardware, ladder execution or persistent device store.
 
-The portable ZIP includes `MelsecSimulator.exe` and `vplc.exe`. They share the protocol engine and presets. Each process owns an independent session. Use [the CLI](CLI.md) for JSON Lines control from an agent or test harness.
+Download the [Windows x64 ZIP and checksum](https://github.com/plcmanjp/melsec-mc-simulator/releases/latest) and extract the full archive. The portable ZIP includes `MelsecSimulator.exe` and `vplc.exe`. They share the protocol engine and presets. Each process owns an independent session. Use [the CLI](CLI.md) for JSON Lines control from an agent or test harness.
 
 ```powershell
 .\vplc.exe inspect --preset rd77ms2 --address G2400 --count 2
@@ -25,6 +25,10 @@ Run `vplc.exe run --file examples/monitor.json` to exercise value changes, injec
 ## Scenario editor
 
 Open **시험 시나리오** and choose **통신 진단 예제** for a [six-check diagnostic](examples/diagnostics.json). Use **단계 추가** to add steps, **단계 적용** to apply a row, and **복제**, **위로** or **아래로** to duplicate or reorder it. Switch between **표 편집** and **JSON** to edit the same scenario. Validate without a listener, run or cancel an isolated loopback test, inspect expected and observed responses, and export a JSON report. The editor and CLI share validation and execution. The live server and its memory stay independent.
+
+## Repeatable client tests
+
+Use `vplc.exe serve --preset iqr-compat --port 0 --rules examples/reads.json` for read-only loopback TCP. The example permits four exact reads, simulates a 64-word ZR boundary and injects an error on M10. Send `{"op":"trace","after":0}` over stdin for complete frames and connection IDs. [CLI details](CLI.md) cover limits and paging. A [read-only .NET client](https://github.com/plcmanjp/melsec-mc-dotnet) is available separately.
 
 ## Supported subset
 

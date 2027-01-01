@@ -46,7 +46,7 @@ internal sealed class Session : IAsyncDisposable
         clients=plc.Clients, requests=plc.Requests, errors=plc.Errors,
         mode=Station?.Mode.ToString().ToLowerInvariant(), lampsOn=Station?.LampsOn,
         baseAddress=Station?.BaseAddress, demo=plc.Memory.Demo, fault=plc.Fault.ToString(),
-        delayMs=plc.DelayMs
+        delayMs=plc.DelayMs, rules=options.Server.Rules!=null, phase=plc.Trace.Phase
     };
 
     public object Get(string address, int count)
@@ -91,17 +91,25 @@ internal sealed class Session : IAsyncDisposable
                     values.Add(entry.Name, entry.Value.GetUInt16());
                 }
                 if (values.Count == 0) throw new FormatException("Expected at least one device");
-                plc.Memory.SetMany(values);
-                return (new { updated=values.Count },false);
-            case "clear" when Station == null:
+                lock (plc.Trace.Sync)
+                {
+                    plc.Memory.SetMany(values);
+                    if (options.Server.Rules!=null) plc.Trace.Advance();
+                }
+                return (options.Server.Rules==null ? (object)new { updated=values.Count } : new { updated=values.Count,phase=plc.Trace.Phase },false);
+            case "clear" when Station == null && options.Server.Rules==null:
                 Only();
                 plc.Memory.Clear();
                 break;
-            case "demo" when Station == null:
+            case "demo" when Station == null && options.Server.Rules==null:
                 Only("enabled");
                 plc.Memory.Demo = request.GetProperty("enabled").GetBoolean();
                 break;
-            case "fault" when running || preflight:
+            case "trace" when options.Server.Rules!=null:
+                Only("after","limit");
+                return (plc.Trace.Page(request.TryGetProperty("after",out var cursor) ? cursor.GetInt64() : 0,
+                    request.TryGetProperty("limit",out var page) ? page.GetInt32() : 32),false);
+            case "fault" when (running || preflight) && options.Server.Rules==null:
                 Only("value","delayMs");
                 var fault = Options.Choice<Fault>(Text("value"));
                 if (request.TryGetProperty("delayMs",out var ms))

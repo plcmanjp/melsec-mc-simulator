@@ -1,0 +1,10 @@
+{
+  "allow": [
+    {"address":"SD0","count":1},
+    {"address":"ZR63","count":1},
+    {"address":"ZR64","count":1},
+    {"address":"M10","count":1}
+  ],
+  "zrWords": 64,
+  "faults": [{"address":"M10","count":1,"value":"EndCode","code":"C059"}]
+}

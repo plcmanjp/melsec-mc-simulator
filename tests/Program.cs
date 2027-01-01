@@ -186,6 +186,33 @@ foreach (var block in new[] { """{"op":"wait","ms":30000}""", """{"op":"fault","
 if (args is ["--editor-files", var scratch])
 {
     var dir = Directory.CreateDirectory(Path.Combine(scratch,Guid.NewGuid().ToString("N")));
+    string rulesPath=Path.Combine(dir.CreateSubdirectory("rules").FullName,"delay.json");
+    foreach (bool useRules in new[]{false,true})
+    foreach (bool cancel in new[]{false,true})
+    {
+        int delay=cancel ? 5000 : 100;
+        File.WriteAllText(rulesPath,$$"""{"faults":[{"address":"D100","count":2,"value":"Delay","delayMs":{{delay}}}]}""");
+        var config=new ServerOptions("127.0.0.1",0) { Rules=useRules ? ReadRules.Load(rulesPath,false) : null };
+        await using var delayed=new VirtualPlc(config);
+        if (!useRules) { delayed.Fault=Fault.Delay; delayed.DelayMs=delay; }
+        var log=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        delayed.Log+=line=>log.TrySetResult(line);
+        delayed.Start();
+        using var socket=new TcpClient("127.0.0.1",delayed.BoundPort);
+        await socket.GetStream().WriteAsync(Bytes(word));
+        for (int i=0; i<200 && delayed.Requests==0; i++) await Task.Delay(5);
+        if (cancel) await delayed.StopAsync();
+        else await socket.GetStream().ReadExactlyAsync(new byte[15]).AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+        string line=await log.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        bool timing=cancel ? line.EndsWith("TX -") :
+            line.Contains("TX D000") && double.Parse(line.Split(" Delay ")[1].Split(' ')[0])>=75;
+        Check(timing,$"delay log rules={useRules} cancel={cancel}");
+        if (useRules)
+        {
+            var page=System.Text.Json.JsonSerializer.SerializeToNode(delayed.Trace.Page(0,1))!;
+            Check((page["entries"]![0]!["response"]==null)==cancel,"trace delivery");
+        }
+    }
     string path = Path.Combine(dir.FullName,"scenario.json");
     EditorFile.Write(path,draft,false);
     Check(Scenario.Load(path)==draft,"editor save and open");

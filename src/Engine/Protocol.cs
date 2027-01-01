@@ -19,13 +19,19 @@ internal static class Protocol
     }
 
     internal static byte[] Reply(ReadOnlySpan<byte> frame, DeviceMemory memory, bool iqR,
-        bool allowWrite, bool udp, bool forceError, out string label, ServoStation? servo, bool extendedDevices)
+        bool allowWrite, bool udp, bool forceError, out string label, ServoStation? servo, bool extendedDevices, ReadRules? rules, out (Fault mode,int delay,string reason) decision)
     {
+        decision=(Fault.None,0,"invalid");
         label = "REJECT";
         if (frame.Length is < 15 or > MaxFrame ||
             !frame[..7].SequenceEqual((ReadOnlySpan<byte>)[0x50,0,0,0xff,0xff,3,0]) ||
             U16(frame[7..]) != frame.Length - 9) return Response(0xc059);
         ushort command = U16(frame[11..]), sub = U16(frame[13..]);
+        if (rules!=null && command!=0x0401)
+        {
+            decision=(Fault.EndCode,0,"denied");
+            return ReadRules.Error(frame,0xc059);
+        }
         if (command == 0x0101 && sub == 0 && frame.Length == 15)
         {
             label = "CPU";
@@ -64,6 +70,12 @@ internal static class Protocol
             frame.Length != header + (write ? bytes : 0)) return Response(0xc051);
 
         label = $"{(write ? "WRITE" : "READ")} {start} x{count}";
+        if (rules!=null)
+        {
+            var selected=rules.Select(start,count);
+            decision=(selected.mode,selected.delay,selected.reason);
+            if (selected.code!=0) return ReadRules.Error(frame,selected.code);
+        }
         if (forceError) return Response(0x0051);
         if (write)
         {
