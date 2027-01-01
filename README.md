@@ -2,7 +2,7 @@
 
 [한국어 사용 안내](README.ko.md)
 
-A Windows x64 virtual MC 3E Binary server with a Korean desktop interface. Test client software without connecting equipment. A process-local memory map answers requests. There is no forwarding to hardware, ladder execution or persistent device store.
+A Windows x64 virtual PLC for MC 3E Binary and Modbus TCP with a Korean desktop interface. Test client software without connecting equipment. A process-local memory map answers requests. There is no forwarding to hardware, ladder execution or persistent device store.
 
 Download the [Windows x64 ZIP and checksum](https://github.com/plcmanjp/melsec-mc-simulator/releases/latest) and extract the full archive. The portable ZIP includes `MelsecSimulator.exe` and `vplc.exe`. They share the protocol engine and presets. Each process owns an independent session. Use [the CLI](CLI.md) for JSON Lines control from an agent or test harness.
 
@@ -15,7 +15,20 @@ The first command returns -123456 in `result.int32` without opening a socket. Th
 
 Run `vplc.exe run --file examples/monitor.json` to exercise value changes, injected errors and recovery. The command starts an isolated loopback TCP server, makes real MC reads, prints one JSON report and exits. See [scenario instructions](CLI.md) and [the servo example](examples/servo.json).
 
-## Quick start
+## Modbus TCP in one minute
+
+Open **시험 시나리오**, choose **Modbus 예제** and click **시나리오 실행**. The seven checks cover coils, discrete inputs, holding registers and input registers. The scenario injects exception 04 for a coil, confirms the other areas still respond and restores normal reads.
+
+![Modbus TCP scenario with seven matching checks](docs/modbus.png)
+
+```powershell
+.\vplc.exe run --file examples/modbus.json
+.\vplc.exe serve --protocol modbus-tcp --unit 1 --port 0
+```
+
+The second command starts a separate server. Read the port from the ready event and send `{"op":"set","values":{"holding:0":4660,"coil:10":1}}` on stdin. Connect a client to 127.0.0.1 and read holding register 0 with FC03. The returned word is 0x1234. Modbus sessions use zero-based addresses, Unit IDs 1 through 247 and loopback TCP only. Network writes are rejected. Send `{"op":"stop"}` to exit.
+
+## MC quick start
 
 1. Extract the complete portable archive and launch `MelsecSimulator.exe`. For a source build use .NET 10 on Windows and run `dotnet run --project src/Desktop`.
 2. Leave the defaults at loopback, port 5007, Q and TCP. Enable **호환 데모 자동값** and select **서버 시작**.
@@ -30,7 +43,7 @@ Open **시험 시나리오** and choose **통신 진단 예제** for a [six-chec
 
 Use `vplc.exe serve --preset iqr-compat --port 0 --rules examples/reads.json` for read-only loopback TCP. The example permits four exact reads, simulates a 64-word ZR boundary and injects an error on M10. Send `{"op":"trace","after":0}` over stdin for complete frames and connection IDs. [CLI details](CLI.md) cover limits and paging. A [read-only .NET client](https://github.com/plcmanjp/melsec-mc-dotnet) is available separately.
 
-## Supported subset
+## MC supported subset
 
 | Area | Implementation |
 |---|---|

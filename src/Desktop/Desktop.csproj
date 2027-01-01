@@ -11,5 +11,6 @@
     <EmbeddedResource Include="../../examples/monitor.json" LogicalName="monitor.json" />
     <EmbeddedResource Include="../../examples/diagnostics.json" LogicalName="diagnostics.json" />
     <EmbeddedResource Include="../../examples/servo.json" LogicalName="servo.json" />
+    <EmbeddedResource Include="../../examples/modbus.json" LogicalName="modbus.json" />
   </ItemGroup>
 </Project>

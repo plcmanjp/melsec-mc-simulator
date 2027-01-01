@@ -150,11 +150,27 @@ foreach (var sample in new[] {
     """{"op":"fault","value":"Delay","delayMs":200}""" })
 {
     var node=JsonNode.Parse(sample)!.AsObject();
-    Check(JsonNode.DeepEquals(node,StepFields.Decode(node).Encode(node)), "table round trip " + node["op"]);
+    Check(JsonNode.DeepEquals(node,StepFields.Decode(node).Encode(false,node)), "table round trip " + node["op"]);
 }
-try { new StepFields("set","SM1,SM01","1,0").Encode(); throw new Exception("duplicate"); }
+try { new StepFields("set","SM1,SM01","1,0").Encode(false); throw new Exception("duplicate"); }
 catch (FormatException) { Check(true,"table rejects duplicate address"); }
 const string draft = """{"preset":"q","steps":[{"op":"expect","address":"D1","values":[7]}]}""";
+foreach (var sample in new[] {
+    """{"op":"set","values":{"coil:10":1,"holding:10":125}}""",
+    """{"op":"failCoil","address":"coil:10"}""", """{"op":"failCoil","address":""}""",
+    """{"op":"expect","address":"coil:10","error":"modbus_04"}""" })
+{
+    var node=JsonNode.Parse(sample)!.AsObject();
+    Check(JsonNode.DeepEquals(node,StepFields.Decode(node).Encode(true,node)), "Modbus table " + node["op"]);
+}
+foreach (byte function in new byte[]{1,2})
+{
+    byte[] query=Bytes("000100000006010100000001");
+    byte[] response=Bytes("00010000000401010181");
+    query[7]=response[7]=function;
+    var invalid=await Probe.ReceiveModbus(new MemoryStream(response),query,true,1,CancellationToken.None);
+    Check(invalid.Error=="bad_bits","Modbus rejects nonzero padding FC"+function);
+}
 var large = JsonNode.Parse(draft)!.AsObject();
 var extra = new JsonObject { ["op"]="clear", ["id"]="" };
 large["steps"]!.AsArray().Insert(0,extra);

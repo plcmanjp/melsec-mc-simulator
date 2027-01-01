@@ -16,6 +16,7 @@
         <Button Content="모니터 예제" Tag="monitor" Click="Example" Margin="0,2,5,2" />
         <Button Content="서보 예제" Tag="servo" Click="Example" Margin="0,2,5,2" />
         <Button Content="통신 진단 예제" Tag="diagnostics" Click="Example" Margin="0,2,5,2" />
+        <Button Content="Modbus 예제" Tag="modbus" Click="Example" Margin="0,2,5,2" />
         <Button Content="파일 열기" Click="Open" Margin="0,2,5,2" />
         <Button Content="다른 이름으로 저장" Click="Save" Margin="0,2,0,2" />
       </WrapPanel>
@@ -39,7 +40,7 @@
           <Grid>
           <DockPanel x:Name="TablePanel" Visibility="Collapsed">
             <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-              <ComboBox x:Name="PresetBox" Width="125" DisplayMemberPath="Value" SelectedValuePath="Key"
+              <ComboBox x:Name="PresetBox" Width="169" DisplayMemberPath="Value" SelectedValuePath="Key"
                         AutomationProperties.Name="시험 프리셋" SelectionChanged="ChangePreset" Margin="0,0,6,3" />
               <Button Content="단계 추가" Click="AddStep" Style="{StaticResource Primary}" Padding="9,2" Margin="0,0,4,3"/>
               <Button Content="수정" Click="EditStep" Padding="9,2" Margin="0,0,4,3"/>
@@ -64,7 +65,7 @@
                 </DataGrid.RowStyle>
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="단계" Width="41" Binding="{Binding Step}"/>
-                  <DataGridTextColumn Header="동작" Width="85" Binding="{Binding Action}"/>
+                  <DataGridTextColumn Header="동작" Width="98" Binding="{Binding Action}"/>
                   <DataGridTextColumn Header="주소" Width="1.35*" MinWidth="77" Binding="{Binding Address}"/>
                   <DataGridTextColumn Header="값 / 조건" Width="*" MinWidth="90" Binding="{Binding Value}"/>
                   <DataGridTextColumn Header="시간(ms)" Width="71" Binding="{Binding Milliseconds}"/>

@@ -1,0 +1,17 @@
+{
+  "preset": "modbus-tcp",
+  "steps": [
+    {"op":"expect","address":"coil:10","values":[0]},
+    {"op":"set","values":{"coil:10":1,"discrete:10":1}},
+    {"op":"set","values":{"holding:0":4660,"holding:1":65535}},
+    {"op":"set","values":{"input:0":42}},
+    {"op":"expect","address":"coil:9","values":[0,1,0]},
+    {"op":"expect","address":"holding:0","values":[4660,65535]},
+    {"op":"failCoil","address":"coil:10"},
+    {"op":"expect","address":"coil:10","error":"modbus_04"},
+    {"op":"expect","address":"discrete:10","values":[1]},
+    {"op":"expect","address":"input:0","values":[42]},
+    {"op":"failCoil","address":""},
+    {"op":"expect","address":"coil:10","values":[1]}
+  ]
+}

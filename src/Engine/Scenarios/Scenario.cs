@@ -40,7 +40,9 @@ internal static class Scenario
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth=6, AllowDuplicateProperties=false });
         var root = document.RootElement;
         Fields(root, "preset","steps");
-        var options = Options.Parse(["serve","--preset",Text(root,"preset"),"--port",port]);
+        string preset=Text(root,"preset");
+        bool modbus=preset=="modbus-tcp";
+        var options = Options.Parse(["serve",modbus ? "--protocol" : "--preset",preset,"--port",port]);
         var steps = root.GetProperty("steps");
         if (steps.GetArrayLength() > 256 || (!draft && steps.GetArrayLength()==0)) throw new FormatException("Expected 1..256 steps");
 
@@ -65,12 +67,14 @@ internal static class Scenario
                             Fields(item,"op","address","values","error","timeoutMs");
                             var check = Check.Parse(item);
                             preview.Read(check.Address,check.Count);
+                            if (check.Error!=null && (modbus ? check.Error!="modbus_04" : check.Error=="modbus_04"))
+                                throw new FormatException("Error type does not match the protocol");
                             if (Probe.IsBit(options.Preset,check) && check.Values?.Any(v => v>1)==true)
                                 throw new FormatException("Bit values must be 0 or 1");
                             budget += check.Timeout;
                             checks++;
                             break;
-                        case "mode" or "fault" or "demo" or "set" or "clear":
+                        case "mode" or "fault" or "demo" or "set" or "clear" or "failCoil":
                             preview.Execute(item,preflight:true);
                             break;
                         default: throw new FormatException("Unknown scenario operation");
@@ -93,6 +97,8 @@ internal static class Scenario
         var (options, steps, checks) = await Validate(json,port);
         cancel.ThrowIfCancellationRequested();
         // Reset the servo clock and lamp changes made during preflight.
+        if (options.Server.Modbus!=null)
+            options = options with { Server = options.Server with { Modbus = new ModbusMemory() } };
         if (options.Server.Servo is {} station)
             options = options with { Server = options.Server with { Servo = new ServoStation(station.Preset) } };
         await using var session = new Session(options);
@@ -140,7 +146,7 @@ internal sealed record Check(string Address, ushort[]? Values, string? Error, in
         if (values.ValueKind != JsonValueKind.Undefined)
             return new(address,values.EnumerateArray().Select(v => v.GetUInt16()).ToArray(),null,timeout);
         string? type = error.GetString();
-        if (type is not ("timeout" or "disconnect" or "bad_length" or "end_code_0051"))
+        if (type is not ("timeout" or "disconnect" or "bad_length" or "end_code_0051" or "modbus_04"))
             throw new FormatException("Unknown error");
         return new(address,null,type,timeout);
     }

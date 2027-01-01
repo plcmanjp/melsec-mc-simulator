@@ -22,9 +22,9 @@ try
             commands=new[] {"serve", "stdio", "inspect", "run", "help"},
             scenario="vplc run --file examples/monitor.json [--port 0]",
             presets=new[] {"q","iqr","iqr-compat","qd77ms4","rd77ms2"},
-            operations=new[] {"status","get","set","mode","demo","clear","fault","logs","trace","stop"},
-            examples=new[] {"vplc serve --preset qd77ms4 --port 0", "vplc inspect --preset rd77ms2 --address G2400 --count 2", "vplc stdio --preset q"},
-            options="--rules --preset --mode on|off|toggle --address --count --port --bind --peer --transport tcp|udp|both --demo --allow-writes --duration-ms",
+            operations=new[] {"status","get","set","mode","demo","clear","fault","failCoil","logs","trace","stop"},
+            examples=new[] {"vplc serve --protocol modbus-tcp --unit 1 --port 0", "vplc serve --preset qd77ms4 --port 0", "vplc inspect --preset rd77ms2 --address G2400 --count 2", "vplc stdio --preset q"},
+            options="--protocol mc|modbus-tcp --unit --rules --preset --mode on|off|toggle --address --count --port --bind --peer --transport tcp|udp|both --demo --allow-writes --duration-ms",
             control="One JSON object per line on stdin and stdout. Send an op and optional id. See CLI.md."
         });
         return 0;

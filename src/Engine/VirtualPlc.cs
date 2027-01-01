@@ -10,6 +10,8 @@ public sealed record ServerOptions(string Address, int Port, bool Tcp = true, bo
     ServoStation? Servo = null)
 {
     public bool QCompatible { get; init; }
+    internal ModbusMemory? Modbus { get; init; }
+    internal byte Unit { get; init; } = 1;
     internal ReadRules? Rules { get; init; }
     internal bool Extended => IqR && !QCompatible && Servo == null;
 }
@@ -29,6 +31,7 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
 
     public ushort[] Inspect(string address, int count = 1)
     {
+        if (options.Modbus!=null) return options.Modbus.Read(address,count);
         string text = address.Trim().ToUpperInvariant();
         if (options.Servo is { } servo)
         {
@@ -75,6 +78,10 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         lock (lifecycle)
         {
             if (running != null || stopped != null) throw new InvalidOperationException("새 서버를 생성하세요.");
+            if (options.Modbus!=null && (options.Unit is 0 or >247 || options.Address!="127.0.0.1" ||
+                options.AllowedPeer!=null || options.Servo!=null || options.IqR || options.AllowWrites ||
+                !options.Tcp || options.Udp || options.Rules!=null))
+                throw new ArgumentException("Modbus TCP는 이 PC에서 읽기 전용으로 사용하세요.");
             if (options.QCompatible && (!options.IqR || options.Servo != null))
                 throw new ArgumentException("Q 호환 모드는 일반 iQ-R에서만 사용할 수 있습니다.");
             if (options.Servo is { } servo && (options.AllowWrites || options.Udp || !options.Tcp ||
@@ -148,18 +155,29 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         {
             client.NoDelay = true;
             var stream = client.GetStream();
-            var header = new byte[9];
+            bool modbus=options.Modbus!=null;
+            var header = new byte[modbus ? 7 : 9];
             while (!token.IsCancellationRequested)
             {
                 using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
                 idle.CancelAfter(TimeSpan.FromMinutes(2));
                 if (await stream.ReadAsync(header.AsMemory(0, 1), idle.Token) == 0) return;
                 await stream.ReadExactlyAsync(header.AsMemory(1), idle.Token);
-                int length = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(7));
-                if (length < 6 || length > Protocol.MaxFrame - 9) { Error("TCP 길이 오류"); return; }
-                byte[] request = new byte[9 + length];
+                int length = modbus ? BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4))-1
+                    : BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(7));
+                if (modbus)
+                {
+                    if (header[2]!=0 || header[3]!=0 || length is <1 or >253 || header[6]!=options.Unit)
+                    {
+                        Error("Modbus TCP 헤더 또는 Unit ID 오류");
+                        Trace.Record(connection,options.Modbus!.Phase,header,null,Fault.Disconnect,"invalid_header");
+                        return;
+                    }
+                }
+                else if (length < 6 || length > Protocol.MaxFrame - 9) { Error("TCP 길이 오류"); return; }
+                byte[] request = new byte[header.Length + length];
                 header.CopyTo(request, 0);
-                await stream.ReadExactlyAsync(request.AsMemory(9), idle.Token);
+                await stream.ReadExactlyAsync(request.AsMemory(header.Length), idle.Token);
                 var probe = ObserveProbe?.Invoke(((IPEndPoint)client.Client.RemoteEndPoint!).Port) ?? default;
                 using var registration = probe.Register(idle.Cancel);
                 var result = Process(request, false);
@@ -227,6 +245,14 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     {
         long start = Stopwatch.GetTimestamp();
         Interlocked.Increment(ref requests);
+        if (options.Modbus is { } modbus)
+        {
+            byte fc=request[7];
+            if (fc is 5 or 6 or 15 or 16 or 21 or 22 or 23) Interlocked.Increment(ref writeRequests);
+            var reply=modbus.Reply(request);
+            if (reply.reason!="read") Interlocked.Increment(ref errors);
+            return new(reply.response,Fault.None,0,reply.reason,reply.phase,start,$"Modbus FC{fc:D2} {reply.reason}");
+        }
         var command = BinaryPrimitives.ReadUInt16LittleEndian(request.AsSpan(11));
         if (command == 0x1401) Interlocked.Increment(ref writeRequests);
         var mode = command == 0x0401 ? Fault : Fault.None;
@@ -251,8 +277,8 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     private void Finish(Exchange result,byte[] request,bool sent,long connection)
     {
         var (response,mode,_,reason,phase,start,label)=result;
-        if (options.Rules!=null) Trace.Record(connection,phase,request,sent ? response : null,mode,reason);
-        ushort end=BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9));
+        if (options.Rules!=null || options.Modbus!=null) Trace.Record(connection,phase,request,sent ? response : null,mode,reason);
+        int end=options.Modbus==null ? BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9)) : (response[7]>=128 ? response[8] : 0);
         Notify($"{(connection==0 ? "UDP" : "TCP")} {label} {end:X4} {mode} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms  RX {Hex(request)}  TX {(sent ? Hex(response) : "-")}");
     }
 

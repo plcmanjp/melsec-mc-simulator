@@ -8,6 +8,7 @@ internal sealed class Session : IAsyncDisposable
     private readonly VirtualPlc plc;
     private readonly Queue<string> history = new();
     private bool running;
+    private ModbusMemory? Modbus => options.Server.Modbus;
     private ServoStation? Station => options.Server.Servo;
 
     public Session(Options options)
@@ -46,13 +47,15 @@ internal sealed class Session : IAsyncDisposable
         clients=plc.Clients, requests=plc.Requests, errors=plc.Errors,
         mode=Station?.Mode.ToString().ToLowerInvariant(), lampsOn=Station?.LampsOn,
         baseAddress=Station?.BaseAddress, demo=plc.Memory.Demo, fault=plc.Fault.ToString(),
-        delayMs=plc.DelayMs, rules=options.Server.Rules!=null, phase=plc.Trace.Phase
+        delayMs=plc.DelayMs, rules=options.Server.Rules!=null, phase=Modbus?.Phase ?? plc.Trace.Phase,
+        wireProtocol=Modbus==null ? "mc" : "modbus-tcp", unit=Modbus==null ? (byte?)null : options.Server.Unit,
+        failCoil=Modbus?.FailCoil
     };
 
     public object Get(string address, int count)
     {
         var words = plc.Inspect(address,count);
-        return new { address, values=words, int32=words.Length == 2 ? (int?)(words[0] | words[1] << 16) : null };
+        return new { address, values=words, int32=Modbus==null && words.Length == 2 ? (int?)(words[0] | words[1] << 16) : null };
     }
 
     public ushort[] Read(string address, int count) => plc.Inspect(address, count);
@@ -91,6 +94,11 @@ internal sealed class Session : IAsyncDisposable
                     values.Add(entry.Name, entry.Value.GetUInt16());
                 }
                 if (values.Count == 0) throw new FormatException("Expected at least one device");
+                if (Modbus!=null)
+                {
+                    Modbus.SetMany(values);
+                    return (new { updated=values.Count,phase=Modbus.Phase },false);
+                }
                 lock (plc.Trace.Sync)
                 {
                     plc.Memory.SetMany(values);
@@ -99,17 +107,28 @@ internal sealed class Session : IAsyncDisposable
                 return (options.Server.Rules==null ? (object)new { updated=values.Count } : new { updated=values.Count,phase=plc.Trace.Phase },false);
             case "clear" when Station == null && options.Server.Rules==null:
                 Only();
-                plc.Memory.Clear();
+                if (Modbus!=null) Modbus.Clear(); else plc.Memory.Clear();
                 break;
-            case "demo" when Station == null && options.Server.Rules==null:
+            case "failCoil" when Modbus!=null:
+                Only("address");
+                var address=Text("address");
+                if (address=="") Modbus.FailCoil=null;
+                else
+                {
+                    var key=ModbusMemory.Parse(address);
+                    if (key.Function!=1) throw new FormatException("Expected coil address");
+                    Modbus.FailCoil=key.Index;
+                }
+                break;
+            case "demo" when Modbus==null && Station == null && options.Server.Rules==null:
                 Only("enabled");
                 plc.Memory.Demo = request.GetProperty("enabled").GetBoolean();
                 break;
-            case "trace" when options.Server.Rules!=null:
+            case "trace" when options.Server.Rules!=null || Modbus!=null:
                 Only("after","limit");
                 return (plc.Trace.Page(request.TryGetProperty("after",out var cursor) ? cursor.GetInt64() : 0,
                     request.TryGetProperty("limit",out var page) ? page.GetInt32() : 32),false);
-            case "fault" when (running || preflight) && options.Server.Rules==null:
+            case "fault" when Modbus==null && (running || preflight) && options.Server.Rules==null:
                 Only("value","delayMs");
                 var fault = Options.Choice<Fault>(Text("value"));
                 if (request.TryGetProperty("delayMs",out var ms))

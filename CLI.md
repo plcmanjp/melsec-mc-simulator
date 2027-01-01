@@ -21,7 +21,7 @@
 .\vplc.exe run --file examples/diagnostics.json
 ```
 
-`run`은 UTF-8 JSON 파일의 모든 단계를 먼저 검사합니다. 루프백 TCP 서버를 열고 각 expect에서 MC 3E 읽기 요청을 보내 응답을 비교한 뒤 서버를 닫습니다. 기본 포트는 자동 배정됩니다. 고정 포트가 필요한 경우 파일 경로 뒤에 `--port 5007`을 추가하세요. 시나리오 파일에는 외부 접속 주소나 실행 명령을 넣을 수 없습니다.
+`run`은 UTF-8 JSON 파일의 모든 단계를 먼저 검사합니다. 루프백 TCP 서버를 열고 각 expect에서 선택한 통신 방식의 읽기 요청을 보내 응답을 비교한 뒤 서버를 닫습니다. 기본 포트는 자동 배정됩니다. 고정 포트가 필요한 경우 파일 경로 뒤에 `--port 5007`을 추가하세요. 시나리오 파일에는 외부 접속 주소나 실행 명령을 넣을 수 없습니다.
 
 ```json
 {
@@ -37,7 +37,7 @@
 }
 ```
 
-- preset은 아래 표의 다섯 값 중 하나입니다. steps에는 set, clear, demo, mode, fault와 함께 wait, expect를 사용합니다. `{"op":"wait","ms":500}`처럼 1~60000ms 기다릴 수 있습니다.
+- preset은 아래 표의 MC 프리셋 다섯 가지 또는 `modbus-tcp`입니다. steps에는 set, clear, demo, mode, fault와 함께 wait, expect를 사용합니다. `{"op":"wait","ms":500}`처럼 1~60000ms 기다릴 수 있습니다.
 - expect는 주소와 함께 values 또는 error 중 하나를 지정합니다. values는 연속된 워드나 비트의 배열입니다. error는 timeout, disconnect, bad_length, end_code_0051을 지원합니다. 오류 검사는 1점을 읽습니다. 응답 제한 timeoutMs는 50~30000이며 기본 1500입니다.
 - 파일은 최대 256KiB, 1~256단계, expect 최소 1개입니다. 대기 시간과 응답 제한의 합은 300초 이내입니다. 지연 시험은 짧은 제한과 긴 지연을 함께 지정하면 timeout으로 확인할 수 있습니다.
 - 표준 출력에 JSON 한 줄을 반환합니다. checks, passed, failed와 results의 step(1부터 시작), expected, actual, elapsedMs를 확인하세요. 불일치 후에도 다음 검사를 실행합니다. status.errors에는 의도한 통신 오류도 포함됩니다. 시나리오 성공 여부는 ok로 판단하세요.
@@ -90,7 +90,38 @@
 
 사설 LAN은 격리된 시험망에서만 사용하세요. `--bind`에 PC의 사설 IPv4, `--peer`에 허용할 다른 한 대의 사설 IPv4, `--port`에 1~65535를 지정합니다. LAN은 TCP만 지원합니다. 상대 IP 제한 외에 인증이나 암호화는 제공하지 않습니다.
 
-## 읽기 규칙과 통신 기록
+## Modbus TCP
+
+```powershell
+.\vplc.exe run --file examples/modbus.json
+.\vplc.exe serve --protocol modbus-tcp --unit 1 --port 0
+```
+
+옵션을 생략하면 기존 MC 동작을 유지합니다. Modbus는 로컬 TCP 읽기 전용이며 Unit ID는 1~247, 기본 1입니다. 잘못된 Unit ID, Protocol ID 또는 헤더 길이는 연결 종료로 처리합니다. MC 프리셋과 규칙 파일, UDP, LAN, 자동 데모 및 쓰기 허용을 함께 지정할 수 없습니다. ready의 protocol 1은 제어 형식 버전입니다. result.wireProtocol, unit과 port에서 서버 설정을 확인합니다.
+
+| 기능 | 주소 예 | 한 번에 읽을 수 있는 점수 |
+|---|---|---|
+| FC01 코일 | coil:10 | 1~2000 |
+| FC02 이산 입력 | discrete:0 | 1~2000 |
+| FC03 홀딩 레지스터 | holding:0 | 1~125 |
+| FC04 입력 레지스터 | input:0 | 1~125 |
+
+주소는 0~65535 사이의 십진수입니다. 아래 명령은 한 줄씩 전송합니다.
+
+```json
+{"op":"set","values":{"coil:10":1,"holding:0":4660}}
+{"op":"get","address":"holding:0","count":1}
+{"op":"failCoil","address":"coil:10"}
+{"op":"failCoil","address":""}
+{"op":"trace","after":0}
+{"op":"stop"}
+```
+
+`failCoil`은 지정한 코일이 요청 범위에 포함된 FC01에만 예외 04를 반환합니다. 빈 주소로 해제합니다. `get`은 로컬 메모리를 읽으므로 통신 장애가 적용되지 않습니다. set, clear 및 failCoil 성공 시 phase가 증가합니다. clear는 메모리 값만 지웁니다. trace는 아래와 같은 페이지 규칙을 따릅니다. 잘못된 헤더를 거부한 경우에는 헤더만 기록합니다.
+
+[시나리오](examples/modbus.json)에서는 `preset`을 `modbus-tcp`로 지정하며 Unit 1로 시험합니다. set, clear, wait, failCoil, expect를 사용할 수 있습니다. 예외 04를 기대할 때 `"error":"modbus_04"`를 지정합니다.
+
+## MC 읽기 규칙과 통신 기록
 
 ```powershell
 .\vplc.exe serve --preset iqr-compat --port 0 --rules examples/reads.json
@@ -108,4 +139,4 @@
 {"op":"trace","after":0,"limit":32}
 ```
 
-규칙 세션에서만 지원합니다. 완료 순서로 최근 1024건을 보관합니다. `entries`의 마지막 `sequence`를 다음 `after`로 사용합니다. `limit`은 1~100입니다. `last`는 서버의 최신 번호이고 `lost`는 요청한 위치 이후 이미 사라진 건수입니다. 누락 없이 확인하려면 정지 전에 클라이언트를 닫고 마지막 페이지까지 읽으세요. `ticks`는 단조 시계이며 `frequency`는 초당 틱 수입니다. `connection`은 연결 번호입니다. `request`와 `response`는 16진수입니다. 응답을 생략하거나 전송을 끝내지 못하면 `response`는 null입니다. 이 기록은 완성된 요청에 대한 서버 처리 결과이며 상대의 수신 여부를 보장하지 않습니다.
+MC 규칙 세션과 Modbus TCP 세션에서 지원합니다. 완료 순서로 최근 1024건을 보관합니다. `entries`의 마지막 `sequence`를 다음 `after`로 사용합니다. `limit`은 1~100입니다. `last`는 서버의 최신 번호이고 `lost`는 요청한 위치 이후 이미 사라진 건수입니다. 누락 없이 확인하려면 정지 전에 클라이언트를 닫고 마지막 페이지까지 읽으세요. `ticks`는 단조 시계이며 `frequency`는 초당 틱 수입니다. `connection`은 연결 번호입니다. `request`와 `response`는 16진수입니다. 응답을 생략하거나 전송을 끝내지 못하면 `response`는 null입니다. 이 기록은 완성된 요청에 대한 서버 처리 결과이며 상대의 수신 여부를 보장하지 않습니다.

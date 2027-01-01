@@ -9,6 +9,14 @@ internal static class Probe
 {
     private static (byte[] frame,bool bit) Request(string preset, Check check)
     {
+        if (preset=="modbus-tcp")
+        {
+            var (fc,index)=ModbusMemory.Parse(check.Address);
+            var query=new byte[]{0,1,0,0,0,6,1,fc,0,0,0,0};
+            BinaryPrimitives.WriteUInt16BigEndian(query.AsSpan(8),index);
+            BinaryPrimitives.WriteUInt16BigEndian(query.AsSpan(10),checked((ushort)check.Count));
+            return (query,fc<=2);
+        }
         string text = check.Address.Trim().ToUpperInvariant();
         if (text.StartsWith(@"U1\G",StringComparison.Ordinal)) text=text[3..];
         bool module = text.StartsWith('G');
@@ -57,7 +65,9 @@ internal static class Probe
             await stream.WriteAsync(frame,connect.Token);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             deadline.CancelAfter(check.Timeout);
-            var result = await Receive(stream,bit,check.Count,deadline.Token);
+            var result = preset=="modbus-tcp"
+                ? await ReceiveModbus(stream,frame,bit,check.Count,deadline.Token)
+                : await Receive(stream,bit,check.Count,deadline.Token);
             return Volatile.Read(ref observed)==1 ? result : (null,"unprocessed");
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
@@ -67,6 +77,24 @@ internal static class Probe
             server.ObserveProbe = null;
             lifetime.Cancel();
         }
+    }
+
+    internal static async Task<(ushort[]? Values,string? Error)> ReceiveModbus(Stream stream,byte[] query,bool bit,int count,CancellationToken deadline)
+    {
+        byte[] header=new byte[9];
+        await stream.ReadExactlyAsync(header,deadline);
+        int size=BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4));
+        if (!header.AsSpan(0,4).SequenceEqual(query.AsSpan(0,4)) || header[6]!=query[6]) return (null,"route");
+        if (header[7]==(query[7]|128) && size==3) return (null,$"modbus_{header[8]:x2}");
+        int bytes=bit ? (count+7)/8 : 2*count;
+        if (header[7]!=query[7] || header[8]!=bytes || size!=bytes+3) return (null,"bad_length");
+        var body=new byte[bytes];
+        await stream.ReadExactlyAsync(body,deadline);
+        if (bit && count%8!=0 && (body[^1]>>(count%8))!=0) return (null,"bad_bits");
+        ushort[] values=new ushort[count];
+        for (int i=0;i<count;i++)
+            values[i]=bit ? (ushort)((body[i/8]>>(i%8))&1) : BinaryPrimitives.ReadUInt16BigEndian(body.AsSpan(i*2));
+        return (values,null);
     }
 
     internal static async Task<(ushort[]? Values,string? Error)> Receive(Stream stream, bool bit, int count, CancellationToken deadline)

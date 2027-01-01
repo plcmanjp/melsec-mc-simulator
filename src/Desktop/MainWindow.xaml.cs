@@ -63,7 +63,7 @@ public partial class MainWindow : Window
         }
 
         WriteBox.IsChecked = false;
-        var lan = ScopeBox.SelectedIndex == 1;
+        var lan = !IsModbus && ScopeBox.SelectedIndex == 1;
         BindAddressBox.IsEnabled = lan;
         PeerAddressBox.IsEnabled = lan;
         BindAddressBox.Text = lan ? "" : "127.0.0.1";
@@ -78,7 +78,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        WriteBox.IsEnabled = servo is null && TcpBox.IsChecked == true;
+        WriteBox.IsEnabled = !IsModbus && servo is null && TcpBox.IsChecked == true;
         if (!WriteBox.IsEnabled)
         {
             WriteBox.IsChecked = false;
@@ -95,15 +95,20 @@ public partial class MainWindow : Window
         VirtualPlc? candidate = null;
         try
         {
-            var station = servo;
+            var modbus = IsModbus;
+            var station = modbus ? null : servo;
             var series = (SeriesBox.SelectedItem as ComboBoxItem)?.Tag as string;
             var options = OperatorInput.Connection(
-                ScopeBox.SelectedIndex == 1, BindAddressBox.Text, PeerAddressBox.Text, PortBox.Text.Trim(),
-                station is not null || TcpBox.IsChecked == true,
-                station is null && UdpBox.IsChecked == true,
-                station is null && WriteBox.IsChecked == true,
-                series is "iqr" or "iqr-compat", memory) with { QCompatible = series == "iqr-compat" };
-            if (station is not null)
+                !modbus && ScopeBox.SelectedIndex == 1, BindAddressBox.Text, PeerAddressBox.Text, PortBox.Text.Trim(),
+                modbus || station is not null || TcpBox.IsChecked == true,
+                !modbus && station is null && UdpBox.IsChecked == true,
+                !modbus && station is null && WriteBox.IsChecked == true,
+                !modbus && (series is "iqr" or "iqr-compat"), memory) with { QCompatible = !modbus && series == "iqr-compat" };
+            if (modbus)
+            {
+                options = options with { Modbus = modbusMemory, Unit = ReadModbusUnit(), Memory = null };
+            }
+            else if (station is not null)
             {
                 options = options with
                 {
@@ -114,12 +119,12 @@ public partial class MainWindow : Window
             }
 
             SetTransition("시작 중");
-            candidate = new VirtualPlc(options) { Fault = appliedFault, DelayMs = delayMs };
+            candidate = new VirtualPlc(options) { Fault = modbus ? Fault.None : appliedFault, DelayMs = delayMs };
             candidate.Log += ReceiveServerLog;
             await Task.Run(candidate.Start);
             server = candidate;
             candidate = null;
-            var transport = options.Tcp && options.Udp ? "TCP / UDP" : options.Tcp ? "TCP" : "UDP";
+            var transport = modbus ? $"Modbus TCP / Unit {options.Unit}" : options.Tcp && options.Udp ? "TCP / UDP" : options.Tcp ? "TCP" : "UDP";
             var access = options.AllowWrites ? "TCP 가상 메모리 쓰기 허용" : "클라이언트 읽기 전용";
             var peer = options.AllowedPeer is null ? "" : $"   허용 상대 {options.AllowedPeer}";
             var model = station is null ? (options.QCompatible ? "   iQ-R (Q 호환)" : "") : $"   {station.Preset}";
@@ -379,7 +384,7 @@ public partial class MainWindow : Window
 
     private void Refresh(object? sender, EventArgs e)
     {
-        if (servo is null)
+        if (!IsModbus && servo is null)
         {
             RunScenario();
             foreach (var row in rows)
@@ -387,7 +392,7 @@ public partial class MainWindow : Window
                 row.Value = memory.Get(row.Address);
             }
         }
-        else
+        else if (!IsModbus)
         {
             RefreshServoLamps();
         }
@@ -466,9 +471,9 @@ public partial class MainWindow : Window
                 return OperatorInput.ParseCsv([.. lines]);
             });
 
-            if (servo is not null)
+            if (IsModbus || servo is not null)
             {
-                SetNotice("서보 모의 중에는 CSV를 불러올 수 없습니다.");
+                SetNotice("CSV는 일반 MC 프로필에서 불러올 수 있습니다.");
                 return;
             }
 

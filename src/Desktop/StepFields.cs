@@ -11,7 +11,7 @@ internal sealed record StepFields(string Kind, string Address="", string Value="
     internal static readonly Dictionary<string,string> Labels = new()
     {
         ["set"]="값 설정", ["expect"]="값 비교", ["error"]="오류 비교", ["wait"]="대기",
-        ["fault"]="장애 모의", ["mode"]="램프 전환", ["demo"]="데모 설정", ["clear"]="메모리 초기화"
+        ["fault"]="장애 모의", ["mode"]="램프 전환", ["demo"]="데모 설정", ["clear"]="메모리 초기화", ["failCoil"]="FC01 실패 설정"
     };
 
     internal static string Serialize(JsonObject candidate)
@@ -41,6 +41,7 @@ internal sealed record StepFields(string Kind, string Address="", string Value="
             case "fault": return new(op,"",Enum.Parse<Fault>(Get("value"),true).ToString(),Get("delayMs"));
             case "demo": return new(op,"",item["enabled"]!.GetValue<bool>() ? "true" : "false");
             case "wait": return new(op,"","",Get("ms"));
+            case "failCoil": return new(op,Get("address"));
             case "clear": return new(op);
             default: throw new FormatException("지원하지 않는 단계입니다.");
         }
@@ -53,7 +54,7 @@ internal sealed record StepFields(string Kind, string Address="", string Value="
         return value;
     }
 
-    public JsonObject Encode(JsonObject? original=null)
+    public JsonObject Encode(bool modbus,JsonObject? original=null)
     {
         var item = new JsonObject { ["op"]=Kind=="error" ? "expect" : Kind };
         if (original?.ContainsKey("id")==true && Kind is not ("expect" or "error" or "wait"))
@@ -69,16 +70,16 @@ internal sealed record StepFields(string Kind, string Address="", string Value="
                 var map = new JsonObject();
                 for (int i=0;i<keys.Length;i++)
                 {
-                    string key = Device.Parse(keys[i]).ToString();
+                    string key = modbus ? ModbusMemory.Normalize(keys[i]) : Device.Parse(keys[i]).ToString();
                     int n = Number(values[i]);
-                    if (n>65535 || Device.Parse(key).IsBit && n>1)
+                    if (n>65535 || (modbus ? ModbusMemory.IsBit(key) : Device.Parse(key).IsBit) && n>1)
                         throw new FormatException("비트는 0 또는 1, 워드는 0~65535로 입력하세요.");
                     if (!map.TryAdd(key,n)) throw new FormatException("주소가 중복되었습니다.");
                 }
                 item["values"]=map;
                 break;
             case "expect" or "error":
-                item["address"]=Address.Trim();
+                item["address"]=modbus ? ModbusMemory.Normalize(Address) : Address.Trim();
                 if (Kind=="error") item["error"]=Value;
                 else item["values"]=JsonSerializer.SerializeToNode(values.Select(Number).ToArray());
                 if (Milliseconds.Length>0) item["timeoutMs"]=Number(Milliseconds);
@@ -90,6 +91,12 @@ internal sealed record StepFields(string Kind, string Address="", string Value="
                 break;
             case "wait": item["ms"]=Number(Milliseconds); break;
             case "demo": item["enabled"]=bool.Parse(Value); break;
+            case "failCoil":
+                var coil = string.IsNullOrWhiteSpace(Address) ? "" : ModbusMemory.Normalize(Address);
+                if (coil.Length>0 && !coil.StartsWith("coil:",StringComparison.Ordinal))
+                    throw new FormatException("FC01 실패 주소에는 Coil만 지정할 수 있습니다.");
+                item["address"]=coil;
+                break;
             case "clear": break;
             default: throw new FormatException("단계를 선택하세요.");
         }

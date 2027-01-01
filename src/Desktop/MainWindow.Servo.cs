@@ -10,7 +10,7 @@ public partial class MainWindow
 
     private void SeriesChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ServoTab is null)
+        if (ServoTab is null || IsModbus)
         {
             return;
         }
@@ -34,20 +34,14 @@ public partial class MainWindow
             var station = new ServoStation(model) { Mode = LampMode.Toggle };
             servo = station;
             ConfigureServoTab(station);
-            ServoTab.Visibility = Visibility.Visible;
-            WorkspaceTabs.SelectedItem = ServoTab;
-            MemoryTab.Visibility = Visibility.Collapsed;
-            ScenarioTab.Visibility = Visibility.Collapsed;
+            RefreshProfileTabs();
             SetNotice($"{model}을 선택했습니다. 서버를 시작하면 TCP 읽기에 응답합니다.");
             EnqueueLog("조작", $"{model} 서보 프리셋 선택");
         }
         else if (servo is not null)
         {
             servo = null;
-            MemoryTab.Visibility = Visibility.Visible;
-            ScenarioTab.Visibility = Visibility.Visible;
-            WorkspaceTabs.SelectedItem = MemoryTab;
-            ServoTab.Visibility = Visibility.Collapsed;
+            RefreshProfileTabs();
             SetNotice("일반 PLC 프로필을 선택했습니다.");
             EnqueueLog("조작", "일반 PLC 프로필 선택");
         }
@@ -57,7 +51,7 @@ public partial class MainWindow
 
     private void UpdateTransportAvailability()
     {
-        var tcpOnly = ScopeBox.SelectedIndex == 1 || servo is not null;
+        var tcpOnly = IsModbus || ScopeBox.SelectedIndex == 1 || servo is not null;
         if (tcpOnly)
         {
             TcpBox.IsChecked = true;
@@ -66,7 +60,7 @@ public partial class MainWindow
 
         TcpBox.IsEnabled = !tcpOnly;
         UdpBox.IsEnabled = !tcpOnly;
-        WriteBox.IsEnabled = servo is null && TcpBox.IsChecked == true;
+        WriteBox.IsEnabled = !IsModbus && servo is null && TcpBox.IsChecked == true;
     }
 
     private void ConfigureServoTab(ServoStation station)

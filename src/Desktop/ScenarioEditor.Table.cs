@@ -12,7 +12,7 @@ public partial class ScenarioEditor
     private readonly Dictionary<string,string> presets = new()
     {
         ["q"]="MELSEC-Q", ["iqr"]="iQ-R 확장", ["iqr-compat"]="iQ-R (Q 호환)",
-        ["qd77ms4"]="QD77MS4", ["rd77ms2"]="RD77MS2"
+        ["qd77ms4"]="QD77MS4", ["rd77ms2"]="RD77MS2", ["modbus-tcp"]="Modbus TCP (Unit 1)"
     };
     private JsonObject document = new();
     private JsonArray Items => document["steps"]!.AsArray();
@@ -21,6 +21,7 @@ public partial class ScenarioEditor
     private bool adding;
     private readonly Dictionary<string,(string Choice,string Time)> inputs = new();
     private string previousKind="";
+    private bool ModbusPreset => PresetBox.SelectedValue is "modbus-tcp";
     private string Kind => Operation.SelectedValue as string ?? "";
     private string SelectedChoice => Choice.SelectedValue as string ?? "";
 
@@ -41,7 +42,8 @@ public partial class ScenarioEditor
             Steps.ItemsSource = Items.Select((step,i) =>
             {
                 var f = StepFields.Decode(step!.AsObject());
-                return new { Step=i+1, Action=StepFields.Labels[f.Kind], f.Address, f.Value, f.Milliseconds, Detail=$"{f.Address}   {f.Value}" };
+                string value = f.Kind=="failCoil" && f.Address.Length==0 ? "해제" : f.Value;
+                return new { Step=i+1, Action=StepFields.Labels[f.Kind], f.Address, Value=value, f.Milliseconds, Detail=$"{f.Address}   {value}" };
             }).ToList();
             NoSteps.Visibility = Items.Count==0 ? Visibility.Visible : Visibility.Collapsed;
             Steps.SelectedIndex = Math.Min(index,Items.Count-1);
@@ -119,13 +121,16 @@ public partial class ScenarioEditor
         adding = add;
         editIndex = add ? (Steps.SelectedIndex<0 ? Items.Count : Steps.SelectedIndex+1) : Steps.SelectedIndex;
         bool servo = PresetBox.SelectedValue is "qd77ms4" or "rd77ms2";
-        var row = add ? (servo ? new StepFields("mode","","on") : new StepFields("set","D100","1"))
+        var row = add ? (servo ? new StepFields("mode","","on") : new StepFields("set",ModbusPreset ? "coil:10" : "D100","1"))
             : StepFields.Decode(Items[editIndex]!.AsObject());
         previousKind="";
         inputs.Clear();
         SetEditing(true);
         StepTitle.Text = $"{editIndex+1}단계 {(add ? "추가" : "수정")}";
-        Operation.ItemsSource = StepFields.Labels.Where(p=>servo ? p.Key is not ("set" or "clear" or "demo") : p.Key!="mode").ToList();
+        Operation.ItemsSource = StepFields.Labels.Where(p=>ModbusPreset
+            ? p.Key is "set" or "expect" or "error" or "wait" or "clear" or "failCoil"
+            : servo ? p.Key is not ("set" or "clear" or "demo" or "failCoil")
+            : p.Key is not ("mode" or "failCoil")).ToList();
         Operation.SelectedValue = row.Kind;
         StepAddress.Text = row.Address;
         StepValue.Text = row.Value;
@@ -150,6 +155,7 @@ public partial class ScenarioEditor
         previousKind=Kind;
         var choices = Kind switch
         {
+            "error" when ModbusPreset => new Dictionary<string,string> { ["modbus_04"]="Modbus 예외 04" },
             "error" => new Dictionary<string,string> { ["timeout"]="시간 초과",["disconnect"]="연결 종료",
                 ["bad_length"]="잘못된 응답 길이",["end_code_0051"]="MC 오류 0051" },
             "fault" => new Dictionary<string,string> { ["None"]="정상 응답",["Delay"]="응답 지연",
@@ -159,8 +165,8 @@ public partial class ScenarioEditor
             "demo" => new Dictionary<string,string> { ["true"]="사용",["false"]="해제" },
             _ => null
         };
-        AddressPanel.Visibility = Kind is "set" or "expect" or "error" ? Visibility.Visible : Visibility.Collapsed;
-        ValuePanel.Visibility = Kind is "wait" or "clear" ? Visibility.Collapsed : Visibility.Visible;
+        AddressPanel.Visibility = Kind is "set" or "expect" or "error" or "failCoil" ? Visibility.Visible : Visibility.Collapsed;
+        ValuePanel.Visibility = Kind is "wait" or "clear" or "failCoil" ? Visibility.Collapsed : Visibility.Visible;
         StepValue.Visibility = choices==null ? Visibility.Visible : Visibility.Collapsed;
         Choice.Visibility = choices==null ? Visibility.Collapsed : Visibility.Visible;
         ValueLabel.Content = Kind=="expect" ? "기대값" : Kind=="set" ? "설정값" : "조건";
@@ -174,6 +180,8 @@ public partial class ScenarioEditor
         else StepTime.Text=Kind=="wait" ? "500" : "";
         StepHint.Text=Kind switch
         {
+            "set" when ModbusPreset => "주소와 값은 같은 순서로 쉼표로 나눕니다. 예를 들어 coil:10, holding:0에 1, 42를 입력합니다.",
+            "failCoil" => "예를 들어 coil:10을 입력합니다. 주소가 비어 있으면 기존 실패 설정을 해제합니다.",
             "set" => "여러 주소와 값은 같은 순서로 쉼표로 나눕니다. 예를 들어 D100, M10에 42, 1을 입력합니다.",
             "expect" => "시작 주소부터 연속된 기대값을 쉼표로 나눕니다. 비트는 0 또는 1을 입력하세요.",
             "error" => "한 점을 읽어 지정한 오류를 확인합니다. 응답 제한은 50~30000ms입니다.",
@@ -208,14 +216,14 @@ public partial class ScenarioEditor
             var steps=next["steps"]!.AsArray();
             string value=Choice.Visibility==Visibility.Visible ? SelectedChoice : StepValue.Text;
             var fields=new StepFields(Kind,StepAddress.Text,value,StepTime.Text.Trim());
-            if (adding) steps.Insert(editIndex,fields.Encode());
+            if (adding) steps.Insert(editIndex,fields.Encode(ModbusPreset));
             else
             {
                 var original=steps[editIndex]!.AsObject();
                 if (fields==StepFields.Decode(original)) { SetEditing(false); return; }
                 if (original.ContainsKey("id") && Kind is "expect" or "error" or "wait")
                     throw new FormatException("이 단계는 id를 지원하지 않습니다. JSON 보기에서 id를 먼저 확인하세요.");
-                steps[editIndex]=fields.Encode(original);
+                steps[editIndex]=fields.Encode(ModbusPreset,original);
             }
             if (await CommitTable(next,editIndex)) SetEditing(false);
         }
