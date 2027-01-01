@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 
-namespace McSimulator.Cli;
+namespace McSimulator.Scenarios;
 
 // Only the bound port of this run is passed in. Scenario files cannot select a remote host.
 internal static class Probe
@@ -34,11 +34,12 @@ internal static class Probe
 
     internal static bool IsBit(string preset, Check check) => Request(preset,check).bit;
 
-    public static async Task<(ushort[]? Values,string? Error)> Read(VirtualPlc server, string preset, Check check)
+    public static async Task<(ushort[]? Values,string? Error)> Read(VirtualPlc server, string preset, Check check, CancellationToken cancel)
     {
         var (frame,bit) = Request(preset,check);
         using var client = new TcpClient(AddressFamily.InterNetwork);
-        using var connect = new CancellationTokenSource(3000);
+        using var connect = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        connect.CancelAfter(3000);
         using var lifetime = new CancellationTokenSource();
         int observed = 0;
         try
@@ -54,7 +55,8 @@ internal static class Probe
             };
             var stream = client.GetStream();
             await stream.WriteAsync(frame,connect.Token);
-            using var deadline = new CancellationTokenSource(check.Timeout);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            deadline.CancelAfter(check.Timeout);
             var result = await Receive(stream,bit,check.Count,deadline.Token);
             return Volatile.Read(ref observed)==1 ? result : (null,"unprocessed");
         }

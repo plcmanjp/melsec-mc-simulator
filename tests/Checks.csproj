@@ -2,7 +2,7 @@
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/Engine/Engine.csproj" />
-    <ProjectReference Include="../src/Cli/Cli.csproj" />
+    <Compile Include="../src/Desktop/EditorFile.cs" Link="EditorFile.cs" />
   </ItemGroup>
   <ItemGroup><Compile Include="../src/Desktop/OperatorInput.cs" Link="OperatorInput.cs" /></ItemGroup>
 </Project>

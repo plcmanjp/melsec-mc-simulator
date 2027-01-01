@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine/Engine.csproj" />
+    <EmbeddedResource Include="../../examples/monitor.json" LogicalName="monitor.json" />
+    <EmbeddedResource Include="../../examples/servo.json" LogicalName="servo.json" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace McSimulator.Cli;
+namespace McSimulator.Scenarios;
 
 internal sealed class Session : IAsyncDisposable
 {

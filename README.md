@@ -22,6 +22,10 @@ Run `vplc.exe run --file examples/monitor.json` to exercise value changes, injec
 3. Connect a 3E Binary client to `127.0.0.1:5007`. Read six words at D0 for a string, D100 for a counter or five bits at M100. Use **서버 중지** to stop listening.
 4. For an Android test with USB reverse forwarding, map TCP 5007 on the device to TCP 5007 on the PC. Only one server can own the same endpoint. For LAN mode select a private PC IPv4 and a single allowed peer on a trusted test network. Use TCP. No authentication or encryption is provided. The app does not change firewall settings.
 
+## Scenario editor
+
+Open **JSON 시나리오** to edit a bundled example or a UTF-8 JSON file. Validate without a listener, run or cancel an isolated loopback test, inspect expected and observed responses, and export a JSON report. The editor and CLI share validation and execution. The live server and its memory stay independent.
+
 ## Supported subset
 
 | Area | Implementation |

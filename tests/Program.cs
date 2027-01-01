@@ -4,6 +4,7 @@ using System.Text;
 using System.Buffers.Binary;
 using McSimulator;
 using McSimulator.Desktop;
+using McSimulator.Scenarios;
 
 static int Port()
 {
@@ -125,8 +126,48 @@ foreach (var (frame, expected) in new[] {
     ("D00000FFFF03000300000011","bad_bits") })
 {
     using var stream = new MemoryStream(Bytes(frame));
-    var result = await McSimulator.Cli.Probe.Receive(stream,true,1,default);
+    var result = await McSimulator.Scenarios.Probe.Receive(stream,true,1,default);
     Check(result.Error == expected, $"probe {expected} {frame}");
+}
+
+const string draft = """{"preset":"q","steps":[{"op":"expect","address":"D1","values":[7]}]}""";
+var mismatch = await Scenario.Execute(draft);
+Check(!mismatch.ok && mismatch.failed==1 && mismatch.results[0].actual.values![0]==0,"editor mismatch");
+foreach (var block in new[] { """{"op":"wait","ms":30000}""", """{"op":"fault","value":"Drop"}""" })
+{
+    string json = """{"preset":"q","steps":[""" + block +
+        """,{"op":"expect","address":"D1","values":[0],"timeoutMs":30000}]}""";
+    using var cts = new CancellationTokenSource(200);
+    int cancelPort = Port();
+    try
+    {
+        await Scenario.Execute(json,cancelPort.ToString(),cts.Token).WaitAsync(TimeSpan.FromSeconds(4));
+        throw new Exception("expected cancellation");
+    }
+    catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+    using var retry = new TcpListener(IPAddress.Loopback,cancelPort);
+    retry.Start();
+    Check(true,"cancel and release port");
+}
+if (args is ["--editor-files", var scratch])
+{
+    var dir = Directory.CreateDirectory(Path.Combine(scratch,Guid.NewGuid().ToString("N")));
+    string path = Path.Combine(dir.FullName,"scenario.json");
+    EditorFile.Write(path,draft,false);
+    Check(Scenario.Load(path)==draft,"editor save and open");
+    if (OperatingSystem.IsWindows())
+    {
+        using var locked = File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        try { EditorFile.Write(path,"{}",false); throw new Exception("expected sharing violation"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Check(Scenario.Load(path)==draft && dir.GetFiles().Length==1,"locked save preserves original");
+        }
+    }
+    string reportPath = Path.Combine(dir.FullName,"report.json");
+    EditorFile.Write(reportPath,System.Text.Json.JsonSerializer.Serialize(mismatch),true);
+    using var savedReport = System.Text.Json.JsonDocument.Parse(File.ReadAllText(reportPath));
+    Check(savedReport.RootElement.GetProperty("failed").GetInt32()==1,"report save");
 }
 
 sealed class TestClock : TimeProvider

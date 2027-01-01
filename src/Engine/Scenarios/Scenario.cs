@@ -1,7 +1,14 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 
-namespace McSimulator.Cli;
+namespace McSimulator.Scenarios;
+
+internal sealed record Reading(ushort[]? values, string? error);
+internal sealed record Outcome(int step, bool ok, string address, Reading expected, Reading actual, double elapsedMs);
+internal sealed record Report(bool ok, int protocol, string preset, int checks, int passed, int failed,
+    IReadOnlyList<Outcome> results, object status);
+internal sealed record Plan(Options Options, JsonElement Steps, int Checks);
 
 internal static class Scenario
 {
@@ -14,16 +21,26 @@ internal static class Scenario
     private static string Text(JsonElement item, string key) =>
         item.GetProperty(key).GetString() ?? throw new FormatException(key);
 
-    public static async Task<int> Run(string[] args, Action<object> emit)
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    public const int MaxBytes = 262144;
+
+    public static string Load(string path)
     {
-        if (args is not (["run","--file",_] or ["run","--file",_,"--port",_]))
-            throw new FormatException("Use run --file <path> [--port <port>]");
-        using var input = File.OpenRead(args[2]);
-        if (input.Length is < 1 or > 262144) throw new FormatException("Expected 1..262144 bytes");
-        using var document = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth=6, AllowDuplicateProperties=false });
+        using var input = File.OpenRead(path);
+        if (input.Length is < 1 or > MaxBytes) throw new FormatException("Expected 1..262144 bytes");
+        var buffer = new byte[(int)input.Length];
+        input.ReadExactly(buffer);
+        var text = Utf8.GetString(buffer);
+        return text.StartsWith('\uFEFF') ? text[1..] : text;
+    }
+
+    public static async Task<Plan> Validate(string json, string port="0")
+    {
+        if (Utf8.GetByteCount(json) is < 1 or > MaxBytes) throw new FormatException("Expected 1..262144 bytes");
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth=6, AllowDuplicateProperties=false });
         var root = document.RootElement;
         Fields(root, "preset","steps");
-        var options = Options.Parse(["serve","--preset",Text(root,"preset"),"--port",args.Length == 5 ? args[4] : "0"]);
+        var options = Options.Parse(["serve","--preset",Text(root,"preset"),"--port",port]);
         var steps = root.GetProperty("steps");
         if (steps.GetArrayLength() is < 1 or > 256) throw new FormatException("Expected 1..256 steps");
 
@@ -67,36 +84,46 @@ internal static class Scenario
             }
         }
         if (checks == 0 || budget > 300000) throw new FormatException("Include an expect step within 300000 ms");
+        return new Plan(options,steps.Clone(),checks);
+    }
+
+    public static async Task<Report> Execute(string json, string port="0",
+        CancellationToken cancel=default, IProgress<(int step,int total)>? progress=null)
+    {
+        var (options, steps, checks) = await Validate(json,port);
+        cancel.ThrowIfCancellationRequested();
         // Reset the servo clock and lamp changes made during preflight.
         if (options.Server.Servo is {} station)
             options = options with { Server = options.Server with { Servo = new ServoStation(station.Preset) } };
         await using var session = new Session(options);
         session.Start();
-        var results = new List<object>();
+        var results = new List<Outcome>();
         int passed = 0;
-        index = 0;
+        int index = 0;
         foreach (var item in steps.EnumerateArray())
         {
+            cancel.ThrowIfCancellationRequested();
             index++;
+            progress?.Report((index,steps.GetArrayLength()));
             string op = Text(item,"op");
-            if (op == "wait") await Task.Delay(item.GetProperty("ms").GetInt32());
+            if (op == "wait") await Task.Delay(item.GetProperty("ms").GetInt32(),cancel);
             else if (op == "expect")
             {
                 var check = Check.Parse(item);
                 long start = Stopwatch.GetTimestamp();
-                var actual = await Probe.Read(session.Server, options.Preset, check);
+                var actual = await Probe.Read(session.Server, options.Preset, check, cancel);
+                cancel.ThrowIfCancellationRequested();
                 bool ok = check.Values != null ? actual.Values?.SequenceEqual(check.Values) == true
                     : actual.Error == check.Error;
                 if (ok) passed++;
-                results.Add(new { step=index, ok, address=check.Address, expected=new {values=check.Values,error=check.Error},
-                    actual=new {values=actual.Values,error=actual.Error}, elapsedMs=Stopwatch.GetElapsedTime(start).TotalMilliseconds });
+                results.Add(new(index,ok,check.Address,new(check.Values,check.Error),
+                    new(actual.Values,actual.Error),Stopwatch.GetElapsedTime(start).TotalMilliseconds));
             }
             else session.Execute(item);
         }
         await session.DisposeAsync();
-        emit(new { ok=passed==checks, protocol=1, preset=options.Preset, checks, passed, failed=checks-passed,
-            results, status=session.Status() });
-        return passed==checks ? 0 : 1;
+        cancel.ThrowIfCancellationRequested();
+        return new Report(passed==checks,1,options.Preset,checks,passed,checks-passed,results,session.Status());
     }
 }
 

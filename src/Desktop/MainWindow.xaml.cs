@@ -203,7 +203,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (server is null)
+        if (!Editor.ConfirmDiscard())
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (server is null && !Editor.Busy)
         {
             refreshTimer.Stop();
             return;
@@ -211,9 +217,12 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         closing = true;
+        IsEnabled = false;
         // Yield even if disposal completes synchronously before asking WPF to close again.
         await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
-        var stopped = await StopCurrentServer();
+        await Editor.CancelAndWait();
+        var stopped = server is null || await StopCurrentServer();
+        IsEnabled = true;
         closing = false;
         if (stopped)
         {
