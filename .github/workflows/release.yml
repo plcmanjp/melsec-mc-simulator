@@ -20,6 +20,18 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check out shared MC comparison from .NET v0.3.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: plcmanjp/melsec-mc-dotnet
+          ref: 7fc9b40699b3546bc511b86e45032fdb06046d41
+          sparse-checkout: tests
+          path: peer-dotnet
+          persist-credentials: false
       - name: Test and package
         shell: pwsh
         run: |
@@ -42,10 +54,18 @@ jobs:
             & $cli run --file "$env:RUNNER_TEMP/portable/examples/$case.json"
             if ($LASTEXITCODE) { throw "Failed example $case" }
           }
+          $hash = (Get-FileHash "release/$file").Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $PWD "release/$file.sha256"), "$hash  $file`n", [Text.Encoding]::ASCII)
+      - name: Verify the simulator ZIP with both released MC clients
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cli = "$env:RUNNER_TEMP/portable/vplc.exe"
           # Pin both clients to reviewed public packages, including on pull requests.
           $clients = @(
-            @('kotlin','0.3.0','melsec-cli-0.3.0.zip','BBBA35718ECF9EABBB239541E8F9AF291B1702ADCDFB9A76C72321D24D0E8D14'),
-            @('dotnet','0.2.0','Melsec.Mc.Cli.0.2.0.zip','E0E009DC56DA5EDE61BF3BDE7E2E999B8F28B81C41DEF44279331554C83312AB')
+            @('kotlin','0.4.0','melsec-cli-0.4.0.zip','8277ddd0bc2e56756eb4e7dc5186f53ce9a476e8e9aaea2ca0938600755d3232'),
+            @('dotnet','0.3.0','Melsec.Mc.Cli.0.3.0.zip','f3074b589c470ae65cdd4b735401cfb611e6eda7861ecd405656aaeba7df2e58')
           )
           foreach ($client in $clients) {
             $id,$version,$name,$expected = $client
@@ -54,10 +74,21 @@ jobs:
             if ((Get-FileHash $asset).Hash -ne $expected) { throw "Client digest mismatch: $name" }
             Expand-Archive $asset "$env:RUNNER_TEMP/client-$id"
           }
-          python -B "$env:RUNNER_TEMP/portable/examples/clients.py" $cli "$env:RUNNER_TEMP/client-kotlin/melsec-cli-0.3.0" "$env:RUNNER_TEMP/client-dotnet/melsec-cli.dll" --faults
-          $hash = (Get-FileHash "release/$file").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText((Join-Path $PWD "release/$file.sha256"), "$hash  $file`n", [Text.Encoding]::ASCII)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          $kotlin = "$env:RUNNER_TEMP/client-kotlin/melsec-cli-0.4.0"
+          $dotnetCli = "$env:RUNNER_TEMP/client-dotnet/melsec-cli.dll"
+          $regression = python -B "$env:RUNNER_TEMP/portable/examples/clients.py" $cli $kotlin $dotnetCli --faults | ConvertFrom-Json
+          if (!$regression.ok -or $regression.checks -ne 28 -or $regression.results.Count -ne 28 -or $regression.writeRequests -ne 0) {
+            throw 'Incomplete MC regression checks'
+          }
+          $comparison = python -B peer-dotnet/tests/compare_clients.py $cli $kotlin $dotnetCli | ConvertFrom-Json
+          if (!$comparison.ok -or $comparison.checks -ne 32 -or $comparison.results.Count -ne 32 -or
+              $comparison.reads -ne 64 -or $comparison.writeRequests -ne 0) {
+            throw 'Incomplete MC wire comparison'
+          }
+          $summary = 'Kotlin 0.4.0 and .NET 0.3.0 passed 28 regression checks and 32 matching wire pairs (64 reads, 0 writes).'
+          Write-Output $summary
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary -Encoding utf8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: distribution
           path: release/
@@ -72,7 +103,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: distribution
           path: release
