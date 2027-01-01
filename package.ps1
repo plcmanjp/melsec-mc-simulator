@@ -10,7 +10,19 @@ if (Test-Path -LiteralPath $zip) { throw 'Archive exists. Choose a new output di
 [void][IO.Directory]::CreateDirectory($OutputDirectory)
 & $Dotnet publish (Join-Path $PSScriptRoot 'src/Desktop') -c Release -r win-x64 --self-contained true "-p:McBuild=$BuildDirectory" -p:DebugType=None -p:DebugSymbols=false -o $stage
 if ($LASTEXITCODE) { throw 'Publish failed.' }
-foreach ($file in 'LICENSE','NOTICE','README.md','README.ko.md','CONTRIBUTING.md') {
+$cliStage = Join-Path $BuildDirectory ("cli-" + [guid]::NewGuid().ToString('N'))
+& $Dotnet publish (Join-Path $PSScriptRoot 'src/Cli') -c Release -r win-x64 --self-contained true "-p:McBuild=$BuildDirectory" -p:DebugType=None -p:DebugSymbols=false -o $cliStage
+if ($LASTEXITCODE) { throw 'CLI publish failed.' }
+# The desktop runtime supplies the full WPF WindowsBase assembly and the Core runtime.
+if ((Get-FileHash (Join-Path $stage 'Engine.dll')).Hash -ne (Get-FileHash (Join-Path $cliStage 'Engine.dll')).Hash) {
+    throw 'GUI and CLI engines differ.'
+}
+foreach ($file in 'vplc.exe','vplc.dll','vplc.deps.json','vplc.runtimeconfig.json') {
+    Copy-Item -LiteralPath (Join-Path $cliStage $file) -Destination $stage
+}
+[void][IO.Directory]::CreateDirectory((Join-Path $stage 'examples'))
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples/agent.py') -Destination (Join-Path $stage 'examples')
+foreach ($file in 'LICENSE','NOTICE','README.md','README.ko.md','CLI.md','CONTRIBUTING.md') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
 }
 $packages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }

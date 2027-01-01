@@ -111,3 +111,17 @@ plc.Memory.Demo = true;
 Check(plc.Memory.Get("D0")==0x4548,"text demo");
 await plc.StopAsync().WaitAsync(TimeSpan.FromSeconds(3));
 Check(plc.Clients == 0,"stop with clients");
+
+var clock = new TestClock();
+var servo = new ServoStation(ServoPreset.RD77MS2, clock);
+Check(servo.LampsOn && servo.ReadBuffer(2417,1)[0] == 0x2014,"servo initial");
+clock.Seconds = 2;
+Check(!servo.LampsOn && servo.ReadX(0x20,1)[0] == 0,"servo toggle off");
+clock.Seconds = 4;
+Check(servo.LampsOn && servo.ReadX(0x20,1)[0] == 1,"servo toggle on");
+
+sealed class TestClock : TimeProvider
+{
+    public long Seconds { get; set; }
+    public override long GetTimestamp() => Seconds * TimestampFrequency;
+}

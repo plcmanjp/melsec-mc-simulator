@@ -6,14 +6,37 @@ using System.Net.Sockets;
 namespace McSimulator;
 
 public sealed record ServerOptions(string Address, int Port, bool Tcp = true, bool Udp = false,
-    bool AllowWrites = false, string? AllowedPeer = null, bool IqR = false, DeviceMemory? Memory = null);
+    bool AllowWrites = false, string? AllowedPeer = null, bool IqR = false, DeviceMemory? Memory = null,
+    ServoStation? Servo = null);
 
 public enum Fault { None, Delay, Drop, Disconnect, Split, BadLength, EndCode }
 
 public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
 {
-    public DeviceMemory Memory { get; } = options.Memory ?? new();
+    public DeviceMemory Memory { get; } = options.Servo == null ? options.Memory ?? new() : new() { Demo = true };
+    public int BoundPort { get; private set; }
+    public long WriteRequests => Interlocked.Read(ref writeRequests);
+    private long writeRequests;
     public event Action<string>? Log;
+
+    public ushort[] Inspect(string address, int count = 1)
+    {
+        string text = address.Trim().ToUpperInvariant();
+        if (options.Servo is { } servo)
+        {
+            if (text.StartsWith(@"U1\G", StringComparison.Ordinal)) text = text[3..];
+            if (text.StartsWith('G') && int.TryParse(text.AsSpan(1), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int head))
+                return servo.ReadBuffer(head, count);
+        }
+        var start = Device.Parse(text);
+        bool extended = options.Servo == null && options.IqR;
+        if (count < 1 || count > (start.IsBit ? 3584 : 960) ||
+            (ulong)start.Index + (uint)count - 1 > (extended ? uint.MaxValue : 0xffffffu))
+            throw new ArgumentOutOfRangeException(nameof(count));
+        return options.Servo != null && start.Code == 0x9c
+            ? options.Servo.ReadX(start.Index, count) : Memory.Read(start, count);
+    }
     private long requests, errors;
     private int clients;
     public long Requests => Interlocked.Read(ref requests);
@@ -44,7 +67,11 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         lock (lifecycle)
         {
             if (running != null || stopped != null) throw new InvalidOperationException("새 서버를 생성하세요.");
-            if (!options.Tcp && !options.Udp || options.Port is < 1 or > 65535)
+            if (options.Servo is { } servo && (options.AllowWrites || options.Udp || !options.Tcp ||
+                options.IqR != (servo.Preset == ServoPreset.RD77MS2)))
+                throw new ArgumentException("서보 프리셋은 해당 기종의 TCP 읽기 전용입니다.");
+            if (!options.Tcp && !options.Udp || options.Port is < 0 or > 65535 ||
+                options.Port == 0 && options.Address != "127.0.0.1")
                 throw new ArgumentException("포트와 전송 방식을 확인하세요.");
             var local = options.Address == "127.0.0.1";
             if (!local && options.Udp || options.AllowWrites && !options.Tcp)
@@ -58,12 +85,15 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
                 {
                     tcp = new TcpListener(endpoint) { ExclusiveAddressUse = true };
                     tcp.Start(16);
+                    endpoint = (IPEndPoint)tcp.LocalEndpoint;
+                    BoundPort = endpoint.Port;
                 }
                 if (options.Udp)
                 {
                     udp = new UdpClient(AddressFamily.InterNetwork);
                     udp.Client.ExclusiveAddressUse = true;
                     udp.Client.Bind(endpoint);
+                    BoundPort = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
                 }
                 var token = shutdown.Token;
                 running = Task.WhenAll(tcp == null ? Task.CompletedTask : Task.Run(() => Accept(tcp, token)),
@@ -161,9 +191,11 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     {
         long start = Stopwatch.GetTimestamp();
         Interlocked.Increment(ref requests);
-        var mode = BinaryPrimitives.ReadUInt16LittleEndian(request.AsSpan(11)) == 0x0401 ? Fault : Fault.None;
+        var command = BinaryPrimitives.ReadUInt16LittleEndian(request.AsSpan(11));
+        if (command == 0x1401) Interlocked.Increment(ref writeRequests);
+        var mode = command == 0x0401 ? Fault : Fault.None;
         var response = Protocol.Reply(request, Memory, options.IqR, options.AllowWrites, datagram,
-            mode == Fault.EndCode, out string label);
+            mode == Fault.EndCode, out string label, options.Servo);
         if (mode == Fault.Delay) await Task.Delay(DelayMs, token);
         if (mode == Fault.BadLength) response[7] ^= 1;
         ushort end = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9));

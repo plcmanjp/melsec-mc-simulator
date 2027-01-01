@@ -67,14 +67,7 @@ public partial class MainWindow : Window
         PeerAddressBox.IsEnabled = lan;
         BindAddressBox.Text = lan ? "" : "127.0.0.1";
         PeerAddressBox.Clear();
-        if (lan)
-        {
-            TcpBox.IsChecked = true;
-            UdpBox.IsChecked = false;
-        }
-
-        TcpBox.IsEnabled = !lan;
-        UdpBox.IsEnabled = !lan;
+        UpdateTransportAvailability();
     }
 
     private void TransportChanged(object sender, RoutedEventArgs e)
@@ -84,7 +77,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        WriteBox.IsEnabled = TcpBox.IsChecked == true;
+        WriteBox.IsEnabled = servo is null && TcpBox.IsChecked == true;
         if (!WriteBox.IsEnabled)
         {
             WriteBox.IsChecked = false;
@@ -101,10 +94,23 @@ public partial class MainWindow : Window
         VirtualPlc? candidate = null;
         try
         {
+            var station = servo;
             var options = OperatorInput.Connection(
                 ScopeBox.SelectedIndex == 1, BindAddressBox.Text, PeerAddressBox.Text, PortBox.Text.Trim(),
-                TcpBox.IsChecked == true, UdpBox.IsChecked == true, WriteBox.IsChecked == true,
+                station is not null || TcpBox.IsChecked == true,
+                station is null && UdpBox.IsChecked == true,
+                station is null && WriteBox.IsChecked == true,
                 SeriesBox.SelectedIndex == 1, memory);
+            if (station is not null)
+            {
+                options = options with
+                {
+                    Servo = station,
+                    IqR = station.Preset == ServoPreset.RD77MS2,
+                    Memory = null
+                };
+            }
+
             SetTransition("시작 중");
             candidate = new VirtualPlc(options) { Fault = appliedFault, DelayMs = delayMs };
             candidate.Log += ReceiveServerLog;
@@ -114,7 +120,8 @@ public partial class MainWindow : Window
             var transport = options.Tcp && options.Udp ? "TCP / UDP" : options.Tcp ? "TCP" : "UDP";
             var access = options.AllowWrites ? "TCP 가상 메모리 쓰기 허용" : "클라이언트 읽기 전용";
             var peer = options.AllowedPeer is null ? "" : $"   허용 상대 {options.AllowedPeer}";
-            ConnectionText.Text = $"{options.Address}:{options.Port}   {transport}   {access}{peer}";
+            var model = station is null ? "" : $"   {station.Preset}";
+            ConnectionText.Text = $"{options.Address}:{options.Port}   {transport}   {access}{model}{peer}";
             SetNotice("서버를 시작했습니다.");
             EnqueueLog("조작", ConnectionText.Text);
         }
@@ -361,10 +368,17 @@ public partial class MainWindow : Window
 
     private void Refresh(object? sender, EventArgs e)
     {
-        RunScenario();
-        foreach (var row in rows)
+        if (servo is null)
         {
-            row.Value = memory.Get(row.Address);
+            RunScenario();
+            foreach (var row in rows)
+            {
+                row.Value = memory.Get(row.Address);
+            }
+        }
+        else
+        {
+            RefreshServoLamps();
         }
 
         var running = server;
@@ -440,6 +454,12 @@ public partial class MainWindow : Window
 
                 return OperatorInput.ParseCsv([.. lines]);
             });
+
+            if (servo is not null)
+            {
+                SetNotice("서보 모의 중에는 CSV를 불러올 수 없습니다.");
+                return;
+            }
 
             EnsureWatchCapacity(values.Keys);
             memory.SetMany(values);

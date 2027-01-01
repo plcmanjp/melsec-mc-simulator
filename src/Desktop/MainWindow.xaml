@@ -70,9 +70,12 @@
               <Label Grid.Row="3" Content="포트" Target="{Binding ElementName=PortBox}" VerticalAlignment="Center" />
               <TextBox x:Name="PortBox" Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" Text="5007" />
               <Label Grid.Row="4" Content="시리즈" Target="{Binding ElementName=SeriesBox}" VerticalAlignment="Center" />
-              <ComboBox x:Name="SeriesBox" Grid.Row="4" Grid.Column="1" SelectedIndex="0" VerticalAlignment="Center">
+              <ComboBox x:Name="SeriesBox" Grid.Row="4" Grid.Column="1" SelectedIndex="0" VerticalAlignment="Center"
+                        SelectionChanged="SeriesChanged">
                 <ComboBoxItem Content="MELSEC-Q" />
                 <ComboBoxItem Content="MELSEC iQ-R" />
+                <ComboBoxItem Content="QD77MS4 서보" Tag="QD77MS4" />
+                <ComboBoxItem Content="RD77MS2 서보" Tag="RD77MS2" />
               </ComboBox>
               <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,5,0,0">
                 <WrapPanel>
@@ -94,8 +97,8 @@
       </Border>
 
       <Border Grid.Column="2" Style="{StaticResource Card}">
-        <TabControl BorderThickness="0" Background="White" Padding="0">
-          <TabItem Header="가상 메모리" Padding="14,7">
+        <TabControl x:Name="WorkspaceTabs" BorderThickness="0" Background="White" Padding="0">
+          <TabItem x:Name="MemoryTab" Header="가상 메모리" Padding="14,7">
             <Grid Margin="0,12,0,0">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -150,7 +153,7 @@
             </Grid>
           </TabItem>
 
-          <TabItem Header="주기 시나리오" Padding="14,7">
+          <TabItem x:Name="ScenarioTab" Header="주기 시나리오" Padding="14,7">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel Margin="0,12,0,0">
                 <TextBlock Text="디바이스 자동 변경" Style="{StaticResource TitleText}" />
@@ -192,6 +195,54 @@
               </StackPanel>
             </ScrollViewer>
           </TabItem>
+          <TabItem x:Name="ServoTab" Header="서보 모의" Padding="14,7" Visibility="Collapsed">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="0,12,0,0">
+                <TextBlock x:Name="ServoModuleText" Text="서보 모듈" Style="{StaticResource TitleText}" />
+                <TextBlock x:Name="ServoRequestText" Style="{StaticResource Hint}" Margin="0,5,0,10" />
+                <Border CornerRadius="8" Background="#F2F7F7" Padding="11" Margin="0,0,0,11">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,10,0">
+                      <TextBlock Text="모의 램프 상태" FontWeight="Bold" />
+                      <TextBlock Text="리미트, 원점복귀, 준비, 서보 ON, 위치결정 완료, BUSY, 축 에러"
+                                 Style="{StaticResource Hint}" Margin="0,4,0,0" />
+                    </StackPanel>
+                    <Border x:Name="ServoLampBadge" Grid.Column="1" Background="#36535D" CornerRadius="12"
+                            Padding="12,5" VerticalAlignment="Center">
+                      <TextBlock x:Name="ServoLampStateText" Text="꺼짐" Foreground="White" FontWeight="Bold" />
+                    </Border>
+                  </Grid>
+                </Border>
+                <Grid HorizontalAlignment="Left" Width="260">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="85" />
+                    <ColumnDefinition />
+                  </Grid.ColumnDefinitions>
+                  <Label Content="램프 모드" Target="{Binding ElementName=ServoLampModeBox}" VerticalAlignment="Center" />
+                  <ComboBox x:Name="ServoLampModeBox" Grid.Column="1" SelectedIndex="0"
+                            SelectionChanged="ServoLampModeChanged">
+                    <ComboBoxItem Content="2초마다 전환" />
+                    <ComboBoxItem Content="켜짐 고정" />
+                    <ComboBoxItem Content="꺼짐 고정" />
+                  </ComboBox>
+                </Grid>
+                <TextBlock x:Name="ServoSignalText" Style="{StaticResource Hint}" Margin="0,9,0,0" />
+                <Border Background="#F2F7F7" CornerRadius="8" Padding="12" Margin="0,12,0,8">
+                  <StackPanel>
+                    <TextBlock Text="1축 모니터" FontWeight="Bold" Margin="0,0,0,5" />
+                    <TextBlock x:Name="ServoValues" LineHeight="23" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="TCP 읽기 전용으로 동작하며, 서버 실행 중에도 램프 모드를 바꿀 수 있습니다."
+                           Style="{StaticResource Hint}" Margin="0,4,0,0" />
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+
           <TabItem Header="장애 모의" Padding="14,7">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel Margin="0,12,0,0">

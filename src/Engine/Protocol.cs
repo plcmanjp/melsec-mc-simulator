@@ -19,7 +19,7 @@ internal static class Protocol
     }
 
     internal static byte[] Reply(ReadOnlySpan<byte> frame, DeviceMemory memory, bool iqR,
-        bool allowWrite, bool udp, bool forceError, out string label)
+        bool allowWrite, bool udp, bool forceError, out string label, ServoStation? servo = null)
     {
         label = "REJECT";
         if (frame.Length is < 15 or > MaxFrame ||
@@ -33,6 +33,20 @@ internal static class Protocol
             Encoding.ASCII.GetBytes((iqR ? "R04CPU" : "Q06UDVCPU").PadRight(16), reply.AsSpan(11));
             BinaryPrimitives.WriteUInt16LittleEndian(reply.AsSpan(27), iqR ? (ushort)0x4800 : (ushort)0x0368);
             return reply;
+        }
+        if (servo != null)
+        {
+            if (command != 0x0401)
+            {
+                label = $"SERVO REJECT cmd=0x{command:X4} sub=0x{sub:X4}";
+                return Response(0xc059);
+            }
+            if (sub is 0x80 or 0x82)
+                return BufferReply(frame, servo, sub, forceError, out label);
+            // The monitor uses Q/L-format ordinary devices for both module profiles.
+            if (sub > 1) return Response(0xc059);
+            if (frame.Length != 21) return Response(0xc061);
+            iqR = false;
         }
         bool write = command == 0x1401;
         bool extended = sub is 2 or 3;
@@ -67,12 +81,38 @@ internal static class Protocol
             return Response(0);
         }
         var result = Response(0,bytes);
-        var cells = memory.Read(start, count);
+        var cells = servo != null && start.Code == 0x9c
+            ? servo.ReadX(address, count) : memory.Read(start, count);
         for (int i = 0; i < count; i++)
         {
             if (bit) result[11 + i / 2] |= (byte)(cells[i] << (i % 2 == 0 ? 4 : 0));
             else BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(11 + 2 * i), cells[i]);
         }
+        return result;
+    }
+
+    private static byte[] BufferReply(ReadOnlySpan<byte> frame, ServoStation servo, ushort sub,
+        bool forceError, out string label)
+    {
+        label = "SERVO REJECT";
+        bool q = servo.Preset == ServoPreset.QD77MS4;
+        if (sub != (q ? 0x80 : 0x82)) return Response(0xc059);
+        int module = q ? 23 : 25;
+        if (frame.Length != module + 5) return Response(0xc061);
+        if (U16(frame[15..]) != 0 || (q ? frame[20] : U16(frame[21..])) != 0xab ||
+            U16(frame[(module - 2)..]) != 0 || frame[module + 2] != 0xf8) return Response(0xc059);
+
+        uint head = BinaryPrimitives.ReadUInt32LittleEndian(frame[17..]) & (q ? 0xffffffu : uint.MaxValue);
+        int count = U16(frame[(module + 3)..]);
+        if (U16(frame[module..]) != 1 || count is < 1 or > 100 ||
+            head < servo.BaseAddress || head > servo.BaseAddress + 100 - count) return Response(0xc051);
+
+        label = $"SERVO BUFFER U1 G{head} x{count}";
+        if (forceError) return Response(0x0051);
+        var words = servo.ReadBuffer((int)head, count);
+        var result = Response(0, count * 2);
+        for (int i = 0; i < words.Length; i++)
+            BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(11 + i * 2), words[i]);
         return result;
     }
 }

@@ -4,6 +4,15 @@
 
 A Windows x64 virtual MC 3E Binary server with a Korean desktop interface. Test client software without connecting equipment. A process-local memory map answers requests. There is no forwarding to hardware, ladder execution or persistent device store.
 
+The portable ZIP includes `MelsecSimulator.exe` and `vplc.exe`. They share the protocol engine and presets. Each process owns an independent session. Use [the CLI](CLI.md) for JSON Lines control from an agent or test harness.
+
+```powershell
+.\vplc.exe inspect --preset rd77ms2 --address G2400 --count 2
+.\vplc.exe serve --preset qd77ms4 --port 0
+```
+
+The first command returns -123456 in `result.int32` without opening a socket. The second emits a ready event with an assigned loopback TCP port. Send `{"op":"stop"}` on stdin to exit. From source use `dotnet run --project src/Cli --` followed by the same arguments.
+
 ## Quick start
 
 1. Extract the complete portable archive and launch `MelsecSimulator.exe`. For a source build use .NET 10 on Windows and run `dotnet run --project src/Desktop`.
@@ -22,9 +31,13 @@ A Windows x64 virtual MC 3E Binary server with a Korean desktop interface. Test 
 | Faults | Delay, drop, TCP disconnect, TCP split, bad length and error response for reads |
 | Data | Up to 262144 explicitly set cells. Export the watch list separately. |
 
-TCP writes are opt-in. UDP is loopback read only. Changes affect the simulator's memory and are lost on exit. Demo values are overridden by an explicit value at that address. No servo module buffers, ASCII, 4E or real CPU behavior are emulated.
+TCP writes are opt-in for general presets. UDP is loopback read only. Changes affect the simulator's memory and are lost on exit. Demo values are overridden by an explicit value at that address. ASCII, 4E and real CPU behavior are outside the supported subset.
+
+For read-only servo monitoring, select QD77MS4 (U1 G800 to G899) or RD77MS2 (U1 G2400 to G2499). Each simulates one axis with synthetic values over TCP. Ordinary X reads use Q-format addresses for both presets. Module reads use 0401 with subcommand 0080 or 0082 respectively. Lamps can be fixed on, fixed off or toggled every two seconds. No actual movement is simulated.
 
 ## Development
+
+Test the extracted CLI with `python tests/cli_smoke.py path/to/vplc.exe`. Run `python examples/agent.py` from the extracted directory to try a loopback session.
 
 Run `dotnet run --project tests`. For a local portable build on Windows use `powershell -NoProfile -File package.ps1` with a .NET 10 SDK. The script produces a new self-contained archive in dist. Review license files before distribution.
 
