@@ -34,7 +34,7 @@ internal static class Scenario
         return text.StartsWith('\uFEFF') ? text[1..] : text;
     }
 
-    public static async Task<Plan> Validate(string json, string port="0")
+    public static async Task<Plan> Validate(string json, string port="0", bool draft=false)
     {
         if (Utf8.GetByteCount(json) is < 1 or > MaxBytes) throw new FormatException("Expected 1..262144 bytes");
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth=6, AllowDuplicateProperties=false });
@@ -42,7 +42,7 @@ internal static class Scenario
         Fields(root, "preset","steps");
         var options = Options.Parse(["serve","--preset",Text(root,"preset"),"--port",port]);
         var steps = root.GetProperty("steps");
-        if (steps.GetArrayLength() is < 1 or > 256) throw new FormatException("Expected 1..256 steps");
+        if (steps.GetArrayLength() > 256 || (!draft && steps.GetArrayLength()==0)) throw new FormatException("Expected 1..256 steps");
 
         // Validate every step in isolated memory before opening a listener.
         int checks = 0, budget = 0, index = 0;
@@ -83,7 +83,7 @@ internal static class Scenario
                 }
             }
         }
-        if (checks == 0 || budget > 300000) throw new FormatException("Include an expect step within 300000 ms");
+        if ((!draft && checks == 0) || budget > 300000) throw new FormatException("Include an expect step within 300000 ms");
         return new Plan(options,steps.Clone(),checks);
     }
 

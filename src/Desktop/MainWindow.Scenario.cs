@@ -17,7 +17,7 @@ public partial class MainWindow
     {
         if (input is null || string.IsNullOrWhiteSpace(input.Address) || input.Mode is < 0 or > 5)
             throw new FormatException("주소와 시나리오 종류를 확인하세요.");
-        var address = OperatorInput.Address(input.Address, memory);
+        var address = OperatorInput.Address(input.Address, ExtendedAddresses);
         bool bit = input.Mode is 1 or 4;
         if (OperatorInput.IsBit(address) != bit)
             throw new FormatException(bit ? "비트 주소를 입력하세요." : "워드 주소를 입력하세요.");

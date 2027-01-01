@@ -18,6 +18,7 @@
 ```powershell
 .\vplc.exe run --file examples/monitor.json
 .\vplc.exe run --file examples/servo.json
+.\vplc.exe run --file examples/diagnostics.json
 ```
 
 `run`은 UTF-8 JSON 파일의 모든 단계를 먼저 검사합니다. 루프백 TCP 서버를 열고 각 expect에서 MC 3E 읽기 요청을 보내 응답을 비교한 뒤 서버를 닫습니다. 기본 포트는 자동 배정됩니다. 고정 포트가 필요한 경우 파일 경로 뒤에 `--port 5007`을 추가하세요. 시나리오 파일에는 외부 접속 주소나 실행 명령을 넣을 수 없습니다.
@@ -36,7 +37,7 @@
 }
 ```
 
-- preset은 아래 표의 네 값 중 하나입니다. steps에는 set, clear, demo, mode, fault와 함께 wait, expect를 사용합니다. `{"op":"wait","ms":500}`처럼 1~60000ms 기다릴 수 있습니다.
+- preset은 아래 표의 다섯 값 중 하나입니다. steps에는 set, clear, demo, mode, fault와 함께 wait, expect를 사용합니다. `{"op":"wait","ms":500}`처럼 1~60000ms 기다릴 수 있습니다.
 - expect는 주소와 함께 values 또는 error 중 하나를 지정합니다. values는 연속된 워드나 비트의 배열입니다. error는 timeout, disconnect, bad_length, end_code_0051을 지원합니다. 오류 검사는 1점을 읽습니다. 응답 제한 timeoutMs는 50~30000이며 기본 1500입니다.
 - 파일은 최대 256KiB, 1~256단계, expect 최소 1개입니다. 대기 시간과 응답 제한의 합은 300초 이내입니다. 지연 시험은 짧은 제한과 긴 지연을 함께 지정하면 timeout으로 확인할 수 있습니다.
 - 표준 출력에 JSON 한 줄을 반환합니다. checks, passed, failed와 results의 step(1부터 시작), expected, actual, elapsedMs를 확인하세요. 불일치 후에도 다음 검사를 실행합니다. status.errors에는 의도한 통신 오류도 포함됩니다. 시나리오 성공 여부는 ok로 판단하세요.
@@ -76,9 +77,12 @@
 | --preset | 시험 범위 | 램프 켜짐 조건에서 1인 입력 |
 |---|---|---|
 | q (기본) | Q 일반 메모리 | 데모 또는 사용자 설정 |
-| iqr | iQ-R 확장 일반 메모리 | 데모 또는 사용자 설정 |
+| iqr-compat | R04CPU, Q 호환 24비트 주소, 읽기 0401/0000 및 0001 | 데모 또는 사용자 설정 |
+| iqr | iQ-R 확장 32비트 주소, 읽기 0401/0002 및 0003 | 데모 또는 사용자 설정 |
 | qd77ms4 | U1 1축 G800~G899, 0401/0080 | X18, X1C |
 | rd77ms2 | U1 1축 G2400~G2499, 0401/0082 | X20, 버퍼 G2417의 13번 비트 |
+
+일반 모드에서 SD(워드)와 SM(비트)은 십진수 주소를 씁니다. 두 종류 모두 데모 중에도 0으로 시작하고 CPU 상태에 따라 자동으로 바뀌지 않습니다. [통신 진단 예제](examples/diagnostics.json)는 `iqr-compat`에서 SD0 기본값을 읽고 SM400을 켰다가 끄는 과정 등을 6회 비교합니다.
 
 서보는 `--servo-preset`으로도 선택할 수 있습니다. X는 16진수이며 두 모델 모두 일반 X 읽기는 0401/0001입니다. 서보 모드는 TCP 읽기 전용이며 `--mode toggle`은 2초마다 전환합니다. 고정 시험에는 `--mode on` 또는 `--mode off`를 사용하세요.
 

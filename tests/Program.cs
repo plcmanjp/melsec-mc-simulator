@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -130,7 +131,40 @@ foreach (var (frame, expected) in new[] {
     Check(result.Error == expected, $"probe {expected} {frame}");
 }
 
+Check(OperatorInput.Address(" sd0010 ")=="SD10" && OperatorInput.IsBit("SM0"),"special device input");
+Check(OperatorInput.ParseCsv(["Address,Value","SD0,65535","SM12,1"])["SM12"]==1,"special CSV");
+Check(OperatorInput.Address("SM16777215")=="SM16777215" && OperatorInput.Address("SD16777216",true)=="SD16777216","desktop address limits");
+try { OperatorInput.Address("SD16777216"); throw new Exception("oversized SD address"); }
+catch (FormatException) { Check(true,"desktop rejects 24-bit overflow"); }
+var demoMemory = new DeviceMemory { Demo=true };
+Check(demoMemory.Get("SD0")==0 && demoMemory.Get("SM0")==0,"stable diagnostic defaults");
+await Scenario.Validate("""{"preset":"iqr-compat","steps":[]}""",draft:true);
+try { await Scenario.Validate("""{"preset":"q","steps":[]}"""); throw new Exception("empty plan"); }
+catch (FormatException) { Check(true,"empty draft cannot execute"); }
+foreach (var sample in new[] {
+    """{"op":"set","values":{"SD12":12,"SM400":1},"id":{"a":"name"}}""",
+    """{"op":"expect","address":"SD12","values":[12,0],"timeoutMs":500}""",
+    """{"op":"expect","address":"M5","error":"timeout","timeoutMs":150}""",
+    """{"op":"wait","ms":50}""", """{"op":"clear"}""",
+    """{"op":"demo","enabled":false}""", """{"op":"mode","value":"on"}""",
+    """{"op":"fault","value":"Delay","delayMs":200}""" })
+{
+    var node=JsonNode.Parse(sample)!.AsObject();
+    Check(JsonNode.DeepEquals(node,StepFields.Decode(node).Encode(node)), "table round trip " + node["op"]);
+}
+try { new StepFields("set","SM1,SM01","1,0").Encode(); throw new Exception("duplicate"); }
+catch (FormatException) { Check(true,"table rejects duplicate address"); }
 const string draft = """{"preset":"q","steps":[{"op":"expect","address":"D1","values":[7]}]}""";
+var large = JsonNode.Parse(draft)!.AsObject();
+var extra = new JsonObject { ["op"]="clear", ["id"]="" };
+large["steps"]!.AsArray().Insert(0,extra);
+extra["id"]=new string('x',Scenario.MaxBytes-Encoding.UTF8.GetByteCount(large.ToJsonString()));
+string compact=StepFields.Serialize(large);
+await Scenario.Validate(compact);
+Check(Encoding.UTF8.GetByteCount(compact)==Scenario.MaxBytes && JsonNode.DeepEquals(large,JsonNode.Parse(compact)),"table at exact byte limit");
+extra["id"]=extra["id"]!.ToString()+"x";
+try { await Scenario.Validate(StepFields.Serialize(large)); throw new Exception("oversized"); }
+catch (FormatException) { Check(true,"table over byte limit"); }
 var mismatch = await Scenario.Execute(draft);
 Check(!mismatch.ok && mismatch.failed==1 && mismatch.results[0].actual.values![0]==0,"editor mismatch");
 foreach (var block in new[] { """{"op":"wait","ms":30000}""", """{"op":"fault","value":"Drop"}""" })

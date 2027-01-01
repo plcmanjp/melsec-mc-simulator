@@ -1,0 +1,13 @@
+{
+  "preset": "iqr-compat",
+  "steps": [
+    {"op":"expect","address":"SD0","values":[0]},
+    {"op":"set","values":{"SM400":1,"SD12":37,"ZR120":1500,"ZR121":0,"M25":1}},
+    {"op":"expect","address":"SM400","values":[1]},
+    {"op":"expect","address":"SD12","values":[37]},
+    {"op":"expect","address":"ZR120","values":[1500,0]},
+    {"op":"expect","address":"M25","values":[1]},
+    {"op":"set","values":{"SM400":0}},
+    {"op":"expect","address":"SM400","values":[0]}
+  ]
+}

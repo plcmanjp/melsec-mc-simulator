@@ -12,8 +12,10 @@
       </Grid.RowDefinitions>
       <TextBlock Style="{StaticResource Hint}" Text="이 PC의 임시 포트에서 별도로 시험합니다. 왼쪽 서버 설정과 가상 메모리에는 영향을 주지 않습니다." />
       <WrapPanel x:Name="Files" Grid.Row="1" Margin="0,5,0,6">
+        <Button Content="새로 만들기" Click="NewTable" Margin="0,2,5,2" />
         <Button Content="모니터 예제" Tag="monitor" Click="Example" Margin="0,2,5,2" />
         <Button Content="서보 예제" Tag="servo" Click="Example" Margin="0,2,5,2" />
+        <Button Content="통신 진단 예제" Tag="diagnostics" Click="Example" Margin="0,2,5,2" />
         <Button Content="파일 열기" Click="Open" Margin="0,2,5,2" />
         <Button Content="다른 이름으로 저장" Click="Save" Margin="0,2,0,2" />
       </WrapPanel>
@@ -27,13 +29,83 @@
           <RowDefinition Height="0" />
         </Grid.RowDefinitions>
         <DockPanel x:Name="InputPanel">
-          <TextBlock x:Name="SourceName" DockPanel.Dock="Top" TextTrimming="CharacterEllipsis"
-                     FontWeight="SemiBold" Margin="0,2,0,8" />
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <StackPanel x:Name="Views" DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button x:Name="TableButton" Content="표 편집" MinHeight="27" Padding="10,1" Click="TableView" Margin="4,0" />
+              <Button x:Name="JsonButton" Content="JSON" MinHeight="27" Padding="10,1" Click="JsonView" />
+            </StackPanel>
+            <TextBlock x:Name="SourceName" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </DockPanel>
+          <Grid>
+          <DockPanel x:Name="TablePanel" Visibility="Collapsed">
+            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+              <ComboBox x:Name="PresetBox" Width="125" DisplayMemberPath="Value" SelectedValuePath="Key"
+                        AutomationProperties.Name="시험 프리셋" SelectionChanged="ChangePreset" Margin="0,0,6,3" />
+              <Button Content="단계 추가" Click="AddStep" Style="{StaticResource Primary}" Padding="9,2" Margin="0,0,4,3"/>
+              <Button Content="수정" Click="EditStep" Padding="9,2" Margin="0,0,4,3"/>
+              <Button Content="복제" Click="DuplicateStep" Padding="9,2" Margin="0,0,4,3"/>
+              <Button Content="위로" Click="MoveUp" Padding="9,2" Margin="0,0,4,3"/>
+              <Button Content="아래로" Click="MoveDown" Padding="9,2" Margin="0,0,4,3"/>
+              <Button Content="삭제" Click="RemoveStep" Padding="9,2" Margin="0,0,0,3"/>
+            </WrapPanel>
+            <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,5,0,0"
+                       Text="행을 선택해 수정하거나 순서를 바꾸세요. 새 단계는 선택한 행 다음에 들어갑니다."/>
+            <Grid>
+              <DataGrid x:Name="Steps" IsReadOnly="True" AutoGenerateColumns="False" CanUserSortColumns="False"
+                        CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
+                        SelectionMode="Single" SelectionUnit="FullRow" RowHeight="29" ColumnHeaderHeight="28"
+                        CanUserReorderColumns="False" CanUserResizeRows="False" GridLinesVisibility="Horizontal"
+                        Background="White" AlternatingRowBackground="#F6F9FB" HorizontalGridLinesBrush="#E4EBEF"
+                        BorderBrush="{StaticResource Line}" MouseDoubleClick="DoubleClickStep">
+                <DataGrid.RowStyle>
+                  <Style TargetType="DataGridRow">
+                    <Setter Property="ToolTip" Value="{Binding Detail}" />
+                  </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="단계" Width="41" Binding="{Binding Step}"/>
+                  <DataGridTextColumn Header="동작" Width="85" Binding="{Binding Action}"/>
+                  <DataGridTextColumn Header="주소" Width="1.35*" MinWidth="77" Binding="{Binding Address}"/>
+                  <DataGridTextColumn Header="값 / 조건" Width="*" MinWidth="90" Binding="{Binding Value}"/>
+                  <DataGridTextColumn Header="시간(ms)" Width="71" Binding="{Binding Milliseconds}"/>
+                </DataGrid.Columns>
+              </DataGrid>
+              <TextBlock x:Name="NoSteps" Text="단계 추가로 첫 동작을 만드세요." HorizontalAlignment="Center"
+                         VerticalAlignment="Center" Style="{StaticResource Hint}" />
+            </Grid>
+          </DockPanel>
+          <ScrollViewer x:Name="StepPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="3,0,10,0">
+              <TextBlock x:Name="StepTitle" Style="{StaticResource TitleText}" Margin="0,4,0,8" />
+              <ComboBox x:Name="Operation" DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="동작"
+                        SelectionChanged="OperationChanged" />
+              <StackPanel x:Name="AddressPanel" Margin="0,6,0,0">
+                <Label Content="주소" Target="{Binding ElementName=StepAddress}"/>
+                <TextBox x:Name="StepAddress" />
+              </StackPanel>
+              <StackPanel x:Name="ValuePanel" Margin="0,6,0,0">
+                <Label x:Name="ValueLabel" Content="값" Target="{Binding ElementName=StepValue}" />
+                <TextBox x:Name="StepValue" />
+                <ComboBox x:Name="Choice" DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="조건"
+                          SelectionChanged="ChoiceChanged"/>
+              </StackPanel>
+              <StackPanel x:Name="TimePanel" Margin="0,6,0,0">
+                <Label x:Name="TimeLabel" Target="{Binding ElementName=StepTime}" />
+                <TextBox x:Name="StepTime"/>
+              </StackPanel>
+              <TextBlock x:Name="StepHint" Style="{StaticResource Hint}" Margin="0,9,0,10" />
+              <WrapPanel>
+                <Button Content="단계 적용" Style="{StaticResource Primary}" Click="ApplyStep" Margin="0,0,6,0" />
+                <Button Content="편집 취소" Click="DiscardStep" />
+              </WrapPanel>
+            </StackPanel>
+          </ScrollViewer>
           <TextBox x:Name="JsonText" TextChanged="Edited" AutomationProperties.Name="시나리오 JSON"
                    FontFamily="Consolas, Malgun Gothic" FontSize="13" SpellCheck.IsEnabled="False"
                    AcceptsReturn="True" AcceptsTab="False" VerticalContentAlignment="Top"
                    HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                    Background="#F7FAFC" Padding="9" />
+          </Grid>
         </DockPanel>
         <DockPanel x:Name="ResultPanel" Grid.Column="1" Margin="12,0,0,0">
           <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">

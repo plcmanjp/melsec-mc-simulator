@@ -6,10 +6,11 @@ namespace McSimulator;
 
 internal readonly record struct Device(byte Code, uint Index)
 {
-    internal bool IsBit => Code is 0x90 or 0x92 or 0x9c or 0x9d or 0xa0;
-    internal bool Valid => IsBit || Code is 0xa8 or 0xb0 or 0xb4;
+    internal bool IsBit => Code is 0x90 or 0x91 or 0x92 or 0x9c or 0x9d or 0xa0;
+    internal bool Valid => IsBit || Code is 0xa8 or 0xa9 or 0xb0 or 0xb4;
     private static readonly Dictionary<string,byte> Codes = new()
     {
+        ["SM"]=0x91, ["SD"]=0xa9,
         ["M"]=0x90, ["L"]=0x92, ["X"]=0x9c, ["Y"]=0x9d,
         ["B"]=0xa0, ["D"]=0xa8, ["ZR"]=0xb0, ["W"]=0xb4
     };
@@ -17,7 +18,7 @@ internal readonly record struct Device(byte Code, uint Index)
     internal static Device Parse(string address)
     {
         var text = address.Trim().ToUpperInvariant();
-        int prefix = text.StartsWith("ZR", StringComparison.Ordinal) ? 2 : 1;
+        int prefix = text.Length > 1 && text[..2] is "ZR" or "SD" or "SM" ? 2 : 1;
         if (text.Length <= prefix || !Codes.TryGetValue(text[..prefix], out var code))
             throw new FormatException("지원하지 않는 주소입니다.");
         bool hex = code is 0x9c or 0x9d or 0xa0 or 0xb4;
@@ -57,7 +58,8 @@ public sealed class DeviceMemory
     private ushort Value(Device d, long seconds)
     {
         if (cells.TryGetValue(d, out var v)) return v;
-        if (!demo) return 0;
+        // Diagnostic devices are stable even when ordinary demo counters are enabled.
+        if (!demo || d.Code is 0x91 or 0xa9) return 0;
         if (d.IsBit) return (ushort)(((d.Index + seconds / 2) & 1) == 0 ? 1 : 0);
         if (d.Index < 6) return BinaryPrimitives.ReadUInt16LittleEndian("HELLO WORLD\0"u8[((int)d.Index * 2)..]);
         return unchecked((ushort)(d.Index + seconds));

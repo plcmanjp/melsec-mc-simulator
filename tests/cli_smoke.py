@@ -44,7 +44,40 @@ def request(sock, packet):
     return head + take(int.from_bytes(head[7:9], "little"))
 
 
+def test_diagnostics(exe):
+    cpu = bytes.fromhex("500000FFFF03000600100001010000")
+    for preset in ("q", "iqr-compat", "iqr"):
+        with launch(exe, "serve", "--preset", preset, "--demo", "--port", "0") as (proc, state):
+            def read(code, address, count, sub, extended):
+                device = address.to_bytes(4 if extended else 3, "little")
+                device += code.to_bytes(2 if extended else 1, "little")
+                body = bytes.fromhex("10000104") + (sub+2*extended).to_bytes(2, "little")
+                body += device + count.to_bytes(2, "little")
+                frame = bytes.fromhex("500000FFFF0300") + len(body).to_bytes(2, "little") + body
+                return request(sock,frame)[9:]
+            with socket.create_connection(("127.0.0.1", state["port"]), timeout=3) as sock:
+                name = request(sock,cpu)[11:27].strip()
+                assert name == (b"Q06UDVCPU" if preset=="q" else b"R04CPU")
+                ext = preset=="iqr"
+                assert read(0xA9,0,1,0,ext)==bytes(4)
+                assert read(0x91,400,1,1,ext)==bytes(3)
+                call(proc,"set",values={"sd0":4660,"SD1":65535,"SM400":1,"SM402":1})
+                assert read(0xA9,0,2,0,ext)==bytes.fromhex("00003412FFFF")
+                assert read(0x91,400,3,1,ext)==bytes.fromhex("00001010")
+                assert read(0x91,400,1,0,ext)==bytes.fromhex("51C0")
+                assert read(0xA9,0,1,0,not ext)==bytes.fromhex("59C0")
+                assert call(proc,"status")["writeRequests"]==0
+        print("PASS",preset,"CPU, SD, SM, address format")
+    with launch(exe,"stdio","--preset","iqr-compat",expected=1) as (proc,_):
+        call(proc,"set",values={"SD16777215":1})
+        call(proc,"get",address="SD16777215",count=2,ok=False)
+        call(proc,"set",values={"SM16777216":1},ok=False)
+        call(proc,"set",values={"SD0":999,"SM0":2},ok=False)
+        assert call(proc,"get",address="SD0")["values"]==[0]
+
+
 def test(exe):
+    test_diagnostics(exe)
     for preset, address, position, frame, bits in [
         ("qd77ms4", 800, 123456, "500000FFFF0300130010000104800000006C0300AB00000100F80200", "1800009C0500"),
         ("rd77ms2", 2400, -123456, "500000FFFF030015001000010482000000AC090000AB0000000100F80200", "2000009C0100")

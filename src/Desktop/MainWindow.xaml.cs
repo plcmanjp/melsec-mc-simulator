@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private bool closing;
     private bool closedAfterStop;
     private bool localMemoryChanged;
+    private bool ExtendedAddresses => (SeriesBox.SelectedItem as ComboBoxItem)?.Tag as string == "iqr";
 
     public MainWindow()
     {
@@ -95,12 +96,13 @@ public partial class MainWindow : Window
         try
         {
             var station = servo;
+            var series = (SeriesBox.SelectedItem as ComboBoxItem)?.Tag as string;
             var options = OperatorInput.Connection(
                 ScopeBox.SelectedIndex == 1, BindAddressBox.Text, PeerAddressBox.Text, PortBox.Text.Trim(),
                 station is not null || TcpBox.IsChecked == true,
                 station is null && UdpBox.IsChecked == true,
                 station is null && WriteBox.IsChecked == true,
-                SeriesBox.SelectedIndex == 1, memory);
+                series is "iqr" or "iqr-compat", memory) with { QCompatible = series == "iqr-compat" };
             if (station is not null)
             {
                 options = options with
@@ -120,7 +122,7 @@ public partial class MainWindow : Window
             var transport = options.Tcp && options.Udp ? "TCP / UDP" : options.Tcp ? "TCP" : "UDP";
             var access = options.AllowWrites ? "TCP 가상 메모리 쓰기 허용" : "클라이언트 읽기 전용";
             var peer = options.AllowedPeer is null ? "" : $"   허용 상대 {options.AllowedPeer}";
-            var model = station is null ? "" : $"   {station.Preset}";
+            var model = station is null ? (options.QCompatible ? "   iQ-R (Q 호환)" : "") : $"   {station.Preset}";
             ConnectionText.Text = $"{options.Address}:{options.Port}   {transport}   {access}{model}{peer}";
             SetNotice("서버를 시작했습니다.");
             EnqueueLog("조작", ConnectionText.Text);
@@ -262,7 +264,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var address = OperatorInput.Address(DeviceBox.Text, memory);
+            var address = OperatorInput.Address(DeviceBox.Text, ExtendedAddresses);
             EnsureWatchCapacity([address]);
             var value = memory.Get(address);
             Watch(address, value);
@@ -280,7 +282,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var address = OperatorInput.Address(DeviceBox.Text, memory);
+            var address = OperatorInput.Address(DeviceBox.Text, ExtendedAddresses);
             var value = OperatorInput.Value(ValueBox.Text, address);
             EnsureWatchCapacity([address]);
             memory.Set(address, value);
@@ -471,6 +473,7 @@ public partial class MainWindow : Window
             }
 
             EnsureWatchCapacity(values.Keys);
+            foreach (var address in values.Keys) OperatorInput.Address(address,ExtendedAddresses);
             memory.SetMany(values);
             foreach (var (address, value) in values)
             {

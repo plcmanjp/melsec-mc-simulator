@@ -26,6 +26,7 @@ public partial class ScenarioEditor : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, _) => LayoutRoot.Height = Math.Max(386, ActualHeight - 1);
+        PresetBox.ItemsSource=presets;
         LoadExample("monitor");
     }
 
@@ -39,7 +40,7 @@ public partial class ScenarioEditor : UserControl
         Grid.SetRow(ResultPanel,stack ? 1 : 0);
         Panes.RowDefinitions[1].Height = stack ? new GridLength(1,GridUnitType.Star) : new GridLength(0);
         ResultPanel.Margin = stack ? new Thickness(0,8,0,0) : new Thickness(12,0,0,0);
-        LayoutRoot.MinHeight = stack ? 570 : 386;
+        LayoutRoot.MinHeight = stack ? 735 : 485;
     }
 
     private void Display(string message, bool? ok=null)
@@ -66,11 +67,11 @@ public partial class ScenarioEditor : UserControl
         Display("편집 후 구문 검사 또는 실행을 선택하세요.");
     }
 
-    internal bool ConfirmDiscard() => JsonText.Text == saved ||
+    internal bool ConfirmDiscard() => (!editing && JsonText.Text == saved) ||
         MessageBox.Show(Window.GetWindow(this),"저장하지 않은 시나리오 변경 내용을 버릴까요?",
-            "JSON 시나리오", MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) == MessageBoxResult.Yes;
+            "시험 시나리오", MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) == MessageBoxResult.Yes;
 
-    private void Replace(string name,string text, string? path=null)
+    private async void Replace(string name,string text, string? path=null)
     {
         replacing = true;
         try
@@ -87,6 +88,7 @@ public partial class ScenarioEditor : UserControl
         finally { JsonText.IsUndoEnabled = true; replacing = false; }
         ClearResult();
         Display("실행 준비");
+        await ReadTable();
     }
 
     private void LoadExample(string key)
@@ -94,7 +96,7 @@ public partial class ScenarioEditor : UserControl
         using var stream = typeof(ScenarioEditor).Assembly.GetManifestResourceStream(key+".json")
             ?? throw new InvalidOperationException("예제를 찾을 수 없습니다.");
         using var reader = new StreamReader(stream);
-        Replace(key == "servo" ? "서보 예제   /   RD77MS2" : "모니터 예제   /   MELSEC-Q", reader.ReadToEnd());
+        Replace(key switch { "servo"=>"서보 예제", "diagnostics"=>"통신 진단 예제", _=>"모니터 예제" }, reader.ReadToEnd());
     }
 
     private void Example(object sender, RoutedEventArgs e)
@@ -159,7 +161,7 @@ public partial class ScenarioEditor : UserControl
 
     private async Task Process(string text, bool validateOnly, CancellationTokenSource owner)
     {
-        Files.IsEnabled = Validate.IsEnabled = Run.IsEnabled = false;
+        Views.IsEnabled = TablePanel.IsEnabled = Files.IsEnabled = Validate.IsEnabled = Run.IsEnabled = false;
         Cancel.IsEnabled = JsonText.IsReadOnly = true;
         Display(validateOnly ? "구문 검사 중" : "시나리오 실행 중");
         try
@@ -189,7 +191,7 @@ public partial class ScenarioEditor : UserControl
         { Display("검사 실패  "+ex.Message,false); }
         finally
         {
-            Files.IsEnabled = Validate.IsEnabled = Run.IsEnabled = true;
+            Views.IsEnabled = TablePanel.IsEnabled = Files.IsEnabled = Validate.IsEnabled = Run.IsEnabled = true;
             Cancel.IsEnabled = JsonText.IsReadOnly = false;
             Export.IsEnabled = report != null;
             cancellation = null;

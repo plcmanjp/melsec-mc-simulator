@@ -28,7 +28,7 @@ internal sealed record Options(string Command, string Preset, ServerOptions Serv
                 ? n : throw new FormatException($"Expected {min}..{max}: {text}");
 
         string preset = (Take("--preset") ?? "q").ToLowerInvariant();
-        ServoStation? servo = preset is "q" or "iqr" ? null : new(Choice<ServoPreset>(preset));
+        ServoStation? servo = preset is "q" or "iqr" or "iqr-compat" ? null : new(Choice<ServoPreset>(preset));
         if (servo == null && args.Contains("--servo-preset")) throw new ArgumentException("Expected qd77ms4 or rd77ms2");
         if (servo != null) servo.Mode = Choice<LampMode>(Take("--mode") ?? "toggle");
         bool serve = command == "serve";
@@ -40,7 +40,7 @@ internal sealed record Options(string Command, string Preset, ServerOptions Serv
         string transport = (serve ? Take("--transport") : null) ?? "tcp";
         if (transport is not ("tcp" or "udp" or "both")) throw new FormatException("Invalid transport");
         var server = new ServerOptions(host, port, transport != "udp", transport != "tcp",
-            writes, peer, preset is "iqr" or "rd77ms2", Servo: servo);
+            writes, peer, preset is "iqr" or "iqr-compat" or "rd77ms2", Servo: servo) { QCompatible = preset == "iqr-compat" };
         int? duration = serve && Take("--duration-ms") is string time ? Number(time,1,86400000) : null;
         string? address = command == "inspect" ? Take("--address") ?? throw new ArgumentException("Missing --address") : null;
         int count = command == "inspect" ? Number(Take("--count") ?? "1",1,3584) : 1;

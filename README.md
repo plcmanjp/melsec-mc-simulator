@@ -24,18 +24,20 @@ Run `vplc.exe run --file examples/monitor.json` to exercise value changes, injec
 
 ## Scenario editor
 
-Open **JSON 시나리오** to edit a bundled example or a UTF-8 JSON file. Validate without a listener, run or cancel an isolated loopback test, inspect expected and observed responses, and export a JSON report. The editor and CLI share validation and execution. The live server and its memory stay independent.
+Open **시험 시나리오** and choose **통신 진단 예제** for a [six-check diagnostic](examples/diagnostics.json). Use **단계 추가** to add steps, **단계 적용** to apply a row, and **복제**, **위로** or **아래로** to duplicate or reorder it. Switch between **표 편집** and **JSON** to edit the same scenario. Validate without a listener, run or cancel an isolated loopback test, inspect expected and observed responses, and export a JSON report. The editor and CLI share validation and execution. The live server and its memory stay independent.
 
 ## Supported subset
 
 | Area | Implementation |
 |---|---|
-| Format | Direct route, Q or extended iQ-R, 3E Binary |
+| Format | Direct route, Q, Q-compatible iQ-R or extended iQ-R, 3E Binary |
 | Commands | CPU model read, batch word and bit reads, optional TCP virtual writes |
-| Devices | D, ZR, W words and M, L, X, Y, B bits |
+| Devices | D, ZR, W, SD words and M, L, X, Y, B, SM bits |
 | Limits | 16 TCP sessions, 960 TCP words, 720 local UDP words, 3584 bits per request |
 | Faults | Delay, drop, TCP disconnect, TCP split, bad length and error response for reads |
 | Data | Up to 262144 explicitly set cells. Export the watch list separately. |
+
+Use `iqr-compat` for an R04CPU identity with Q-format 24-bit addresses. `iqr` uses extended 32-bit addressing. SD and SM are decimal, user-controlled cells that start at zero even in demo mode. CPU diagnostics and clock flags are not generated.
 
 TCP writes are opt-in for general presets. UDP is loopback read only. Changes affect the simulator's memory and are lost on exit. Demo values are overridden by an explicit value at that address. ASCII, 4E and real CPU behavior are outside the supported subset.
 

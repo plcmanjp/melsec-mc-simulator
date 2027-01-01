@@ -22,6 +22,11 @@ public partial class MainWindow
             _ => (ServoPreset?)null
         };
 
+        if (scenario != null && !ExtendedAddresses && Device.Parse(scenario.Address).Index>0xffffff)
+        {
+            StopScenario();
+            SetNotice("주소 범위가 변경되어 주기 시나리오를 중지했습니다.");
+        }
         if (preset is { } model)
         {
             StopScenario();

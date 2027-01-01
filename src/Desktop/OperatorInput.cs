@@ -57,7 +57,7 @@ internal static class OperatorInput
         return address;
     }
 
-    public static string Address(string text, DeviceMemory memory)
+    public static string Address(string text, bool extended=false)
     {
         var input = text.Trim().ToUpperInvariant();
         if (input.Length < 2)
@@ -65,19 +65,13 @@ internal static class OperatorInput
             throw new FormatException("D100 또는 X1A처럼 디바이스 주소를 입력하세요.");
         }
 
-        var prefix = input.StartsWith("ZR", StringComparison.Ordinal) ? "ZR" : input[..1];
-        var radix = prefix is "W" or "X" or "Y" or "B" ? NumberStyles.AllowHexSpecifier : NumberStyles.None;
-        if (!uint.TryParse(input.AsSpan(prefix.Length), radix, CultureInfo.InvariantCulture, out var number))
-        {
-            throw new FormatException("디바이스 주소의 숫자와 진법을 확인하세요.");
-        }
-
-        var canonical = prefix + number.ToString(radix == NumberStyles.None ? "D" : "X", CultureInfo.InvariantCulture);
-        _ = memory.Get(canonical);
-        return canonical;
+        var device = Device.Parse(input);
+        if (!extended && device.Index>0xffffff)
+            throw new FormatException("이 형식에서 지원하는 주소 범위를 초과했습니다. iQ-R 확장 형식을 확인하세요.");
+        return device.ToString();
     }
 
-    public static bool IsBit(string address) => address[0] is 'M' or 'L' or 'X' or 'Y' or 'B';
+    public static bool IsBit(string address) => Device.Parse(address).IsBit;
 
     public static ushort Value(string text, string address)
     {
@@ -121,7 +115,7 @@ internal static class OperatorInput
                     throw new FormatException("주소와 값 두 열이 필요합니다.");
                 }
 
-                var address = Address(fields[0], validationMemory);
+                var address = Address(fields[0], extended:true);
                 var value = Value(fields[1], address);
                 validationMemory.Set(address, value);
                 if (!rows.TryAdd(address, value))

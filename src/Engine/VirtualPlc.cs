@@ -7,7 +7,11 @@ namespace McSimulator;
 
 public sealed record ServerOptions(string Address, int Port, bool Tcp = true, bool Udp = false,
     bool AllowWrites = false, string? AllowedPeer = null, bool IqR = false, DeviceMemory? Memory = null,
-    ServoStation? Servo = null);
+    ServoStation? Servo = null)
+{
+    public bool QCompatible { get; init; }
+    internal bool Extended => IqR && !QCompatible && Servo == null;
+}
 
 public enum Fault { None, Delay, Drop, Disconnect, Split, BadLength, EndCode }
 
@@ -32,7 +36,7 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
                 return servo.ReadBuffer(head, count);
         }
         var start = Device.Parse(text);
-        bool extended = options.Servo == null && options.IqR;
+        bool extended = options.Extended;
         if (count < 1 || count > (start.IsBit ? 3584 : 960) ||
             (ulong)start.Index + (uint)count - 1 > (extended ? uint.MaxValue : 0xffffffu))
             throw new ArgumentOutOfRangeException(nameof(count));
@@ -69,6 +73,8 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         lock (lifecycle)
         {
             if (running != null || stopped != null) throw new InvalidOperationException("새 서버를 생성하세요.");
+            if (options.QCompatible && (!options.IqR || options.Servo != null))
+                throw new ArgumentException("Q 호환 모드는 일반 iQ-R에서만 사용할 수 있습니다.");
             if (options.Servo is { } servo && (options.AllowWrites || options.Udp || !options.Tcp ||
                 options.IqR != (servo.Preset == ServoPreset.RD77MS2)))
                 throw new ArgumentException("서보 프리셋은 해당 기종의 TCP 읽기 전용입니다.");
@@ -199,7 +205,7 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         if (command == 0x1401) Interlocked.Increment(ref writeRequests);
         var mode = command == 0x0401 ? Fault : Fault.None;
         var response = Protocol.Reply(request, Memory, options.IqR, options.AllowWrites, datagram,
-            mode == Fault.EndCode, out string label, options.Servo);
+            mode == Fault.EndCode, out string label, options.Servo, options.Extended);
         if (mode == Fault.Delay) await Task.Delay(DelayMs, token);
         if (mode == Fault.BadLength) response[7] ^= 1;
         ushort end = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9));

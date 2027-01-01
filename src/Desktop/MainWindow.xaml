@@ -74,7 +74,8 @@
               <ComboBox x:Name="SeriesBox" Grid.Row="4" Grid.Column="1" SelectedIndex="0" VerticalAlignment="Center"
                         SelectionChanged="SeriesChanged">
                 <ComboBoxItem Content="MELSEC-Q" />
-                <ComboBoxItem Content="MELSEC iQ-R" />
+                <ComboBoxItem Content="iQ-R 확장" Tag="iqr" />
+                <ComboBoxItem Content="iQ-R (Q 호환)" Tag="iqr-compat" />
                 <ComboBoxItem Content="QD77MS4 서보" Tag="QD77MS4" />
                 <ComboBoxItem Content="RD77MS2 서보" Tag="RD77MS2" />
               </ComboBox>
@@ -149,7 +150,7 @@
                   </WrapPanel>
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
-                           Text="D, ZR, M, L은 십진 주소, W, X, Y, B는 16진 주소입니다. 비트 값은 0 또는 1입니다. CSV 저장 범위는 현재 목록입니다." />
+                           Text="D, ZR, SD, M, L, SM은 십진 주소, W, X, Y, B는 16진 주소입니다. 비트 값은 0 또는 1입니다. CSV 저장 범위는 현재 목록입니다." />
               </StackPanel>
             </Grid>
           </TabItem>
@@ -269,7 +270,7 @@
               </StackPanel>
             </ScrollViewer>
           </TabItem>
-          <TabItem Header="JSON 시나리오" Padding="14,7">
+          <TabItem Header="시험 시나리오" Padding="14,7">
             <local:ScenarioEditor x:Name="Editor" />
           </TabItem>
         </TabControl>

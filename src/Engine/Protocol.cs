@@ -19,7 +19,7 @@ internal static class Protocol
     }
 
     internal static byte[] Reply(ReadOnlySpan<byte> frame, DeviceMemory memory, bool iqR,
-        bool allowWrite, bool udp, bool forceError, out string label, ServoStation? servo = null)
+        bool allowWrite, bool udp, bool forceError, out string label, ServoStation? servo, bool extendedDevices)
     {
         label = "REJECT";
         if (frame.Length is < 15 or > MaxFrame ||
@@ -46,13 +46,12 @@ internal static class Protocol
             // The monitor uses Q/L-format ordinary devices for both module profiles.
             if (sub > 1) return Response(0xc059);
             if (frame.Length != 21) return Response(0xc061);
-            iqR = false;
         }
         bool write = command == 0x1401;
         bool extended = sub is 2 or 3;
         bool bit = (sub & 1) != 0;
         int header = extended ? 23 : 21;
-        if (command is not (0x0401 or 0x1401) || sub > 3 || extended != iqR ||
+        if (command is not (0x0401 or 0x1401) || sub > 3 || extended != extendedDevices ||
             frame.Length < header || (extended && frame[20] != 0) ||
             (write && (!allowWrite || udp))) return Response(0xc059);
 

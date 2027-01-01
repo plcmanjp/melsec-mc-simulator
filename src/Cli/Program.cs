@@ -21,7 +21,7 @@ try
             name="vplc", version=typeof(Session).Assembly.GetName().Version!.ToString(3), protocol=1,
             commands=new[] {"serve", "stdio", "inspect", "run", "help"},
             scenario="vplc run --file examples/monitor.json [--port 0]",
-            presets=new[] {"q","iqr","qd77ms4","rd77ms2"},
+            presets=new[] {"q","iqr","iqr-compat","qd77ms4","rd77ms2"},
             operations=new[] {"status","get","set","mode","demo","clear","fault","logs","stop"},
             examples=new[] {"vplc serve --preset qd77ms4 --port 0", "vplc inspect --preset rd77ms2 --address G2400 --count 2", "vplc stdio --preset q"},
             options="--preset --mode on|off|toggle --address --count --port --bind --peer --transport tcp|udp|both --demo --allow-writes --duration-ms",
