@@ -40,6 +40,11 @@ internal static class Protocol
             BinaryPrimitives.WriteUInt16LittleEndian(reply.AsSpan(27), iqR ? (ushort)0x4800 : (ushort)0x0368);
             return reply;
         }
+        if (servo == null && command == 0x0401 && sub is 0x80 or 0x82)
+        {
+            if (rules!=null || (sub==0x82)!=extendedDevices) return Response(0xc059);
+            return BufferReply(frame,null,sub,forceError,out label,memory,udp);
+        }
         if (servo != null)
         {
             if (command != 0x0401)
@@ -102,11 +107,11 @@ internal static class Protocol
         return result;
     }
 
-    private static byte[] BufferReply(ReadOnlySpan<byte> frame, ServoStation servo, ushort sub,
-        bool forceError, out string label)
+    private static byte[] BufferReply(ReadOnlySpan<byte> frame, ServoStation? servo, ushort sub,
+        bool forceError, out string label, DeviceMemory? memory=null, bool udp=false)
     {
         label = "SERVO REJECT";
-        bool q = servo.Preset == ServoPreset.QD77MS4;
+        bool q = servo==null ? sub==0x80 : servo.Preset == ServoPreset.QD77MS4;
         if (sub != (q ? 0x80 : 0x82)) return Response(0xc059);
         int module = q ? 23 : 25;
         if (frame.Length != module + 5) return Response(0xc061);
@@ -115,7 +120,20 @@ internal static class Protocol
 
         uint head = BinaryPrimitives.ReadUInt32LittleEndian(frame[17..]) & (q ? 0xffffffu : uint.MaxValue);
         int count = U16(frame[(module + 3)..]);
-        if (U16(frame[module..]) != 1 || count is < 1 or > 100 ||
+        ushort unit = U16(frame[module..]);
+        if (servo==null)
+        {
+            if (unit>0xfff || count<1 || count>(udp ? 720 : 960) ||
+                (ulong)head+(uint)count-1>(q ? 0xffffffu : uint.MaxValue)) return Response(0xc051);
+            var device = new Device(0xab,head,unit);
+            label = $"BUFFER {device} x{count}";
+            if (forceError) return Response(0x0051);
+            var values = memory!.Read(device,count);
+            var data = Response(0,count*2);
+            for (int i=0;i<count;i++) BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(11+i*2),values[i]);
+            return data;
+        }
+        if (unit != 1 || count is < 1 or > 100 ||
             head < servo.BaseAddress || head > servo.BaseAddress + 100 - count) return Response(0xc051);
 
         label = $"SERVO BUFFER U1 G{head} x{count}";

@@ -2,7 +2,7 @@
 
 [한국어 사용 안내](README.ko.md)
 
-A Windows x64 virtual PLC for MC 3E Binary and Modbus TCP with a Korean desktop interface. Test client software without connecting equipment. A process-local memory map answers requests. There is no forwarding to hardware, ladder execution or persistent device store.
+A Windows x64 virtual PLC for MC 3E and 4E (Binary and ASCII) and Modbus TCP with a Korean desktop interface. Test client software without connecting equipment. A process-local memory map answers requests. There is no forwarding to hardware, ladder execution or automatic persistence.
 
 Download the [Windows x64 ZIP and checksum](https://github.com/plcmanjp/melsec-mc-simulator/releases/latest) and extract the full archive. The portable ZIP includes `MelsecSimulator.exe` and `vplc.exe`. They share the protocol engine and presets. Each process owns an independent session. Use [the CLI](CLI.md) for JSON Lines control from an agent or test harness.
 
@@ -14,6 +14,20 @@ Download the [Windows x64 ZIP and checksum](https://github.com/plcmanjp/melsec-m
 The first command returns -123456 in `result.int32` without opening a socket. The second emits a ready event with an assigned loopback TCP port. Send `{"op":"stop"}` on stdin to exit. From source use `dotnet run --project src/Cli --` followed by the same arguments.
 
 Run `vplc.exe run --file examples/monitor.json` to exercise value changes, injected errors and recovery. The command starts an isolated loopback TCP server, makes real MC reads, prints one JSON report and exits. See [scenario instructions](CLI.md) and [the servo example](examples/servo.json).
+
+## Inspect and replay
+
+The memory monitor displays bits, signed and unsigned 16/32-bit integers, low-word-first floats and ASCII strings. A periodic scenario plots the most recent 60 values. Stop the server and periodic scenario to save an MC memory project. This includes explicitly assigned values, watched addresses, the selected display format, series and demo setting. Modbus data and network permissions are excluded.
+
+The **프레임 분석** tab retains the last 1,024 requests. Select a row to inspect request and response bytes. Save a JSON capture before restarting the server. Load it to replay the timeline or step through individual frames offline. No replay traffic is sent. Captures contain raw payloads.
+
+![Frame inspector with three synthetic requests](docs/frames.png)
+
+To compare the released clients, extract the [Kotlin CLI](https://github.com/plcmanjp/melsec-mc-kotlin/releases/tag/v0.3.0) and [.NET CLI](https://github.com/plcmanjp/melsec-mc-dotnet/releases/tag/v0.2.0) ZIPs. Use Python 3.10+, Java 17+ and the .NET 10 runtime. The example runs 28 checks against an ephemeral loopback server, including delays, split replies, dropped responses and recovery.
+
+```powershell
+python -B examples/clients.py ./vplc.exe ./melsec-cli-0.3.0 ./dotnet/melsec-cli.dll --faults
+```
 
 ## Modbus TCP in one minute
 
@@ -49,7 +63,7 @@ Use `vplc.exe serve --preset iqr-compat --port 0 --rules examples/reads.json` fo
 
 | Area | Implementation |
 |---|---|
-| Format | Direct route, Q, Q-compatible iQ-R or extended iQ-R, 3E Binary |
+| Format | Direct route, 3E/4E TCP and UDP, Q and Q-compatible iQ-R in Binary/ASCII, extended iQ-R devices in Binary |
 | Commands | CPU model read, batch word and bit reads, optional TCP virtual writes |
 | Devices | D, ZR, W, SD words and M, L, X, Y, B, SM bits |
 | Limits | 16 TCP sessions, 960 TCP words, 720 local UDP words, 3584 bits per request |
@@ -58,7 +72,9 @@ Use `vplc.exe serve --preset iqr-compat --port 0 --rules examples/reads.json` fo
 
 Use `iqr-compat` for an R04CPU identity with Q-format 24-bit addresses. `iqr` uses extended 32-bit addressing. SD and SM are decimal, user-controlled cells that start at zero even in demo mode. CPU diagnostics and clock flags are not generated.
 
-TCP writes are opt-in for general presets. UDP is loopback read only. Changes affect the simulator's memory and are lost on exit. Demo values are overridden by an explicit value at that address. ASCII, 4E and real CPU behavior are outside the supported subset.
+TCP writes are opt-in for general presets. UDP is loopback read only. Changes affect the simulator's memory and are lost on exit. Demo values are overridden by an explicit value at that address. ASCII Q-format devices use two code characters (space or * padding) and six address digits. ZR is hexadecimal on ASCII frames and decimal in local memory commands. 4E replies echo the request serial number.
+
+Use local set or the memory monitor to seed independent module buffers such as `U1\G800` or `UA\G800`. The module index is hexadecimal and the word index decimal. Modules accept read commands 0401/0080 or 0401/0082 in Binary and ASCII. Run `vplc.exe run --file examples/module.json` to check isolation. Module reads are unavailable in restricted read-rule sessions.
 
 For read-only servo monitoring, select QD77MS4 (U1 G800 to G899) or RD77MS2 (U1 G2400 to G2499). Each simulates one axis with synthetic values over TCP. Ordinary X reads use Q-format addresses for both presets. Module reads use 0401 with subcommand 0080 or 0082 respectively. Lamps can be fixed on, fixed off or toggled every two seconds. No actual movement is simulated.
 

@@ -62,7 +62,7 @@ internal static class OperatorInput
         var input = text.Trim().ToUpperInvariant();
         if (input.Length < 2)
         {
-            throw new FormatException("D100 또는 X1A처럼 디바이스 주소를 입력하세요.");
+            throw new FormatException(@"D100, X1A 또는 U1\G800처럼 디바이스 주소를 입력하세요.");
         }
 
         var device = Device.Parse(input);

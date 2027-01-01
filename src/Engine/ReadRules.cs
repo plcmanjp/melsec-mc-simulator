@@ -37,6 +37,7 @@ internal sealed class ReadRules
             Key ReadKey(JsonElement item)
             {
                 var start=Device.Parse(item.GetProperty("address").GetString() ?? "");
+                if (start.Module!=null) throw new FormatException("Module reads are outside this rule set");
                 int count=item.GetProperty("count").GetInt32();
                 if (count<1 || count>(start.IsBit ? 3584 : 960) || (ulong)start.Index+(uint)count>size)
                     throw new FormatException("Invalid rule range");

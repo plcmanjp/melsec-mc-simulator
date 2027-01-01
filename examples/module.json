@@ -1,0 +1,8 @@
+{
+  "preset":"q",
+  "steps":[
+    {"op":"set","values":{"U1\\G800":1234,"U1\\G801":65535,"UA\\G800":7}},
+    {"op":"expect","address":"U1\\G800","values":[1234,65535]},
+    {"op":"expect","address":"UA\\G800","values":[7]}
+  ]
+}

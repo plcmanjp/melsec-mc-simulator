@@ -1,6 +1,8 @@
 name: Release
 on:
+  pull_request:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -35,9 +37,23 @@ jobs:
           python -B tests/scenario_smoke.py "$env:RUNNER_TEMP/cases" $cli
           python -B tests/rules_smoke.py "$env:RUNNER_TEMP/rules" $cli
           python -B tests/modbus_smoke.py $cli
-          foreach ($case in 'monitor','servo','diagnostics','modbus') {
+          python -B tests/wire_smoke.py $cli
+          foreach ($case in 'monitor','servo','diagnostics','modbus','module') {
             & $cli run --file "$env:RUNNER_TEMP/portable/examples/$case.json"
           }
+          # Pin both clients to reviewed public packages, including on pull requests.
+          $clients = @(
+            @('kotlin','0.3.0','melsec-cli-0.3.0.zip','BBBA35718ECF9EABBB239541E8F9AF291B1702ADCDFB9A76C72321D24D0E8D14'),
+            @('dotnet','0.2.0','Melsec.Mc.Cli.0.2.0.zip','E0E009DC56DA5EDE61BF3BDE7E2E999B8F28B81C41DEF44279331554C83312AB')
+          )
+          foreach ($client in $clients) {
+            $id,$version,$name,$expected = $client
+            $asset = "$env:RUNNER_TEMP/$name"
+            Invoke-WebRequest "https://github.com/plcmanjp/melsec-mc-$id/releases/download/v$version/$name" -OutFile $asset
+            if ((Get-FileHash $asset).Hash -ne $expected) { throw "Client digest mismatch: $name" }
+            Expand-Archive $asset "$env:RUNNER_TEMP/client-$id"
+          }
+          python -B "$env:RUNNER_TEMP/portable/examples/clients.py" $cli "$env:RUNNER_TEMP/client-kotlin/melsec-cli-0.3.0" "$env:RUNNER_TEMP/client-dotnet/melsec-cli.dll" --faults
           $hash = (Get-FileHash "release/$file").Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path $PWD "release/$file.sha256"), "$hash  $file`n", [Text.Encoding]::ASCII)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -23,7 +23,9 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     public DeviceMemory Memory { get; } = options.Servo == null ? options.Memory ?? new() : new() { Demo = true };
     public int BoundPort { get; private set; }
     public long WriteRequests => Interlocked.Read(ref writeRequests);
-    private long writeRequests, nextConnection;
+    private long writeRequests, nextConnection, appliedWrites;
+    internal bool HasAppliedWrites => Interlocked.Read(ref appliedWrites)!=0;
+    internal bool IsModbus => options.Modbus!=null;
     internal readonly ReadTrace Trace = new();
     public event Action<string>? Log;
     // A scenario can cancel its own timed-out read without affecting other clients.
@@ -41,6 +43,7 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
                 return servo.ReadBuffer(head, count);
         }
         var start = Device.Parse(text);
+        if (options.Servo!=null && start.Module!=null) throw new FormatException("U1 only");
         bool extended = options.Extended;
         if (count < 1 || count > (start.IsBit ? 3584 : 960) ||
             (ulong)start.Index + (uint)count - 1 > (extended ? uint.MaxValue : 0xffffffu))
@@ -164,15 +167,18 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
             client.NoDelay = true;
             var stream = client.GetStream();
             bool modbus=options.Modbus!=null;
-            var header = new byte[modbus ? 7 : 9];
+            byte[] prefix = new byte[2];
             while (!token.IsCancellationRequested)
             {
                 using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
                 idle.CancelAfter(TimeSpan.FromMinutes(2));
-                if (await stream.ReadAsync(header.AsMemory(0, 1), idle.Token) == 0) return;
-                await stream.ReadExactlyAsync(header.AsMemory(1), idle.Token);
+                if (await stream.ReadAsync(prefix.AsMemory(0,1),idle.Token)==0) return;
+                await stream.ReadExactlyAsync(prefix.AsMemory(1),idle.Token);
+                byte[] header=new byte[modbus ? 7 : McWire.HeaderSize(prefix)];
+                prefix.CopyTo(header,0);
+                await stream.ReadExactlyAsync(header.AsMemory(2), idle.Token);
                 int length = modbus ? BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4))-1
-                    : BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(7));
+                    : McWire.BodyLength(header);
                 if (modbus)
                 {
                     if (header[2]!=0 || header[3]!=0 || length is <1 or >253 || header[6]!=options.Unit)
@@ -182,14 +188,14 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
                         return;
                     }
                 }
-                else if (length < 6 || length > Protocol.MaxFrame - 9) { Error("TCP 길이 오류"); return; }
+                else if (length < 6 || length > Protocol.MaxFrame - header.Length) { Error("TCP 길이 오류"); return; }
                 byte[] request = new byte[header.Length + length];
                 header.CopyTo(request, 0);
                 await stream.ReadExactlyAsync(request.AsMemory(header.Length), idle.Token);
                 var probe = ObserveProbe?.Invoke(((IPEndPoint)client.Client.RemoteEndPoint!).Port) ?? default;
                 using var registration = probe.Register(idle.Cancel);
                 var result = Process(request, false);
-                var (response, mode, delay, _, _, _, _) = result;
+                var (response, mode, delay, _, _, _, _, _) = result;
                 bool sent=false;
                 try
                 {
@@ -247,7 +253,7 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     }
 
     private readonly record struct Exchange(byte[] Response, Fault Mode, int Delay, string Reason,
-        long Phase, long Start, string Label);
+        long Phase, long Start, string Label, int End);
 
     private Exchange Process(byte[] request, bool datagram)
     {
@@ -258,10 +264,17 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
             byte fc=request[7];
             if (fc is 5 or 6 or 15 or 16 or 21 or 22 or 23) Interlocked.Increment(ref writeRequests);
             var reply=modbus.Reply(request,options.AllowWrites);
+            if (reply.reason=="write") Interlocked.Increment(ref appliedWrites);
             if (reply.reason is not ("read" or "write")) Interlocked.Increment(ref errors);
-            return new(reply.response,Fault.None,0,reply.reason,reply.phase,start,$"Modbus FC{fc:D2} {reply.reason}");
+            return new(reply.response,Fault.None,0,reply.reason,reply.phase,start,$"Modbus FC{fc:D2} {reply.reason}",reply.response[7]>=128 ? reply.response[8] : 0);
         }
-        var command = BinaryPrimitives.ReadUInt16LittleEndian(request.AsSpan(11));
+        if (!McWire.Decode(request,out var wire,out var canonical))
+        {
+            Interlocked.Increment(ref errors);
+            return new(wire.Encode([],Convert.FromHexString("D00000FFFF0300020059C0"),false),
+                Fault.None,0,"invalid",Trace.Phase,start,"REJECT",0xc059);
+        }
+        var command = BinaryPrimitives.ReadUInt16LittleEndian(canonical.AsSpan(11));
         if (command == 0x1401) Interlocked.Increment(ref writeRequests);
         var mode = command == 0x0401 ? Fault : Fault.None;
         int delay=DelayMs;
@@ -272,21 +285,20 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         lock (Trace.Sync)
         {
             phase=Trace.Phase;
-            response = Protocol.Reply(request, Memory, options.IqR, options.AllowWrites, datagram,
+            response = Protocol.Reply(canonical, Memory, options.IqR, options.AllowWrites, datagram,
                 mode == Fault.EndCode, out label, options.Servo, options.Extended, options.Rules, out decision);
         }
         if (options.Rules!=null) { mode=decision.mode; delay=decision.delay; }
-        if (mode == Fault.BadLength) response[7] ^= 1;
         ushort end = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9));
+        if (end==0 && command==0x1401) Interlocked.Increment(ref appliedWrites);
         if (end != 0 || mode is Fault.Drop or Fault.BadLength or Fault.Disconnect) Interlocked.Increment(ref errors);
-        return new(response,mode,delay,decision.reason,phase,start,label);
+        return new(wire.Encode(canonical,response,mode==Fault.BadLength),mode,delay,decision.reason,phase,start,label,end);
     }
 
     private void Finish(Exchange result,byte[] request,bool sent,long connection)
     {
-        var (response,mode,_,reason,phase,start,label)=result;
-        if (options.Rules!=null || options.Modbus!=null) Trace.Record(connection,phase,request,sent ? response : null,mode,reason);
-        int end=options.Modbus==null ? BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9)) : (response[7]>=128 ? response[8] : 0);
+        var (response,mode,_,reason,phase,start,label,end)=result;
+        Trace.Record(connection,phase,request,sent ? response : null,mode,reason);
         Notify($"{(connection==0 ? "UDP" : "TCP")} {label} {end:X4} {mode} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms  RX {Hex(request)}  TX {(sent ? Hex(response) : "-")}");
     }
 

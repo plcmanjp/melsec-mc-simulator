@@ -125,7 +125,7 @@ internal sealed class Session : IAsyncDisposable
                 Only("enabled");
                 plc.Memory.Demo = request.GetProperty("enabled").GetBoolean();
                 break;
-            case "trace" when options.Server.Rules!=null || Modbus!=null:
+            case "trace":
                 Only("after","limit");
                 return (plc.Trace.Page(request.TryGetProperty("after",out var cursor) ? cursor.GetInt64() : 0,
                     request.TryGetProperty("limit",out var page) ? page.GetInt32() : 32),false);

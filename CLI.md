@@ -13,6 +13,29 @@
 - `serve`는 MC 서버를 엽니다. 표준 출력의 첫 줄에서 `ok`, `event == "ready"`, `protocol == 1`을 확인한 뒤 `result.bind`와 `result.port`를 클라이언트에 전달하세요. 로컬 시험은 `--port 0`으로 빈 포트를 자동 배정받을 수 있습니다.
 - `stdio`는 소켓 없이 같은 프로세스의 값을 여러 번 설정하고 읽습니다. 이때 `running`은 서버가 없으므로 false입니다.
 
+## 배포된 두 클라이언트 비교
+
+시뮬레이터 ZIP의 루트에서 Python 3.10 이상, Java 17 이상, .NET 10 런타임을 사용합니다. [Kotlin CLI ZIP](https://github.com/plcmanjp/melsec-mc-kotlin/releases/tag/v0.3.0)과 [.NET CLI ZIP](https://github.com/plcmanjp/melsec-mc-dotnet/releases/tag/v0.2.0)을 각각 아래 경로에 풀어 둡니다. 첫 번째 경로에는 bin과 lib 폴더가 있어야 합니다.
+
+```powershell
+python -B examples/clients.py ./vplc.exe ./melsec-cli-0.3.0 ./dotnet/melsec-cli.dll --faults
+```
+
+루프백 임시 포트에서 두 클라이언트의 TCP와 UDP 응답을 대조합니다. 정상 비교 16건에 분할 응답, 지연, 오류 코드, 연결 종료, 응답 누락과 복귀를 더하면 28건입니다. 종료 코드 0, ok=true, checks=28, writeRequests=0을 확인하세요. ZR의 같은 주소 번호 16을 Kotlin에는 ZR10으로, .NET에는 ZR16으로 입력합니다.
+
+## MC 프레임과 모듈 버퍼
+
+MC 서버는 3E와 4E의 Binary 및 ASCII를 자동으로 구별합니다. 4E 응답은 요청 일련번호를 그대로 돌려줍니다. 직접 경로만 사용하며 실행 전 선택한 모델과 권한을 모든 형식에 동일하게 적용합니다. 일반 디바이스 ASCII는 Q 형식의 2자 코드와 6자리 주소를 받습니다. 한 글자 코드의 나머지 칸은 공백이나 별표입니다. ASCII 프레임의 ZR 필드는 Kotlin 규격에 맞춰 16진수로 해석합니다. 화면과 로컬 JSON에서는 10진수입니다.
+
+일반 MC에서 모듈 번호 U는 0~FFF의 16진수, G는 10진수입니다. 로컬 set으로 메모리를 준비하고 클라이언트는 0401의 0080 또는 0082로 읽습니다. TCP는 최대 960워드, UDP는 최대 720워드입니다. 서보 프리셋은 기존 U1 범위를 유지하며 읽기 규칙 파일에서는 모듈 요청을 거부합니다.
+
+```json
+{"op":"set","values":{"U1\\G800":1234,"UA\\G800":7}}
+{"op":"get","address":"U1\\G800","count":1}
+```
+
+`vplc.exe run --file examples/module.json`은 모듈별 메모리 분리를 확인합니다.
+
 ## JSON 시나리오
 
 ```powershell
@@ -97,7 +120,7 @@
 .\vplc.exe serve --protocol modbus-tcp --unit 1 --port 0
 ```
 
-옵션을 생략하면 기존 MC 동작을 유지합니다. Modbus의 기본값은 루프백 TCP 읽기 전용이며 Unit ID는 1~247, 기본 1입니다. 잘못된 Unit ID, Protocol ID 또는 헤더 길이는 연결 종료로 처리합니다. MC 프리셋과 규칙 파일, UDP, 자동 데모을 함께 지정할 수 없습니다. ready의 protocol 1은 제어 형식 버전입니다. result의 wireProtocol, unit, bind, allowedPeer, port, writeEnabled에서 서버 설정을 확인합니다.
+옵션을 생략하면 기존 MC 동작을 유지합니다. Modbus의 기본값은 루프백 TCP 읽기 전용이며 Unit ID는 1~247, 기본 1입니다. 잘못된 Unit ID, Protocol ID 또는 헤더 길이는 연결 종료로 처리합니다. MC 프리셋과 규칙 파일, UDP, 자동 데모를 함께 지정할 수 없습니다. ready의 protocol 1은 제어 형식 버전입니다. result의 wireProtocol, unit, bind, allowedPeer, port, writeEnabled에서 서버 설정을 확인합니다.
 
 ```powershell
 vplc.exe serve --protocol modbus-tcp --allow-writes --port 0
@@ -147,4 +170,4 @@ vplc.exe serve --protocol modbus-tcp --allow-writes --port 0
 {"op":"trace","after":0,"limit":32}
 ```
 
-MC 규칙 세션과 Modbus TCP 세션에서 지원합니다. 완료 순서로 최근 1024건을 보관합니다. `entries`의 마지막 `sequence`를 다음 `after`로 사용합니다. `limit`은 1~100입니다. `last`는 서버의 최신 번호이고 `lost`는 요청한 위치 이후 이미 사라진 건수입니다. 누락 없이 확인하려면 정지 전에 클라이언트를 닫고 마지막 페이지까지 읽으세요. `ticks`는 단조 시계이며 `frequency`는 초당 틱 수입니다. `connection`은 연결 번호입니다. `request`와 `response`는 16진수입니다. 응답을 생략하거나 전송을 끝내지 못하면 `response`는 null입니다. 이 기록은 완성된 요청에 대한 서버 처리 결과이며 상대의 수신 여부를 보장하지 않습니다.
+일반 MC, 서보, MC 규칙 세션과 Modbus TCP에서 지원합니다. 완료 순서로 최근 1024건을 보관합니다. `entries`의 마지막 `sequence`를 다음 `after`로 사용합니다. `limit`은 1~100입니다. `last`는 서버의 최신 번호이고 `lost`는 요청한 위치 이후 이미 사라진 건수입니다. 누락 없이 확인하려면 정지 전에 클라이언트를 닫고 마지막 페이지까지 읽으세요. `ticks`는 단조 시계이며 `frequency`는 초당 틱 수입니다. `connection`은 연결 번호입니다. `request`와 `response`는 16진수입니다. 응답을 생략하거나 전송을 끝내지 못하면 `response`는 null입니다. 이 기록은 완성된 요청에 대한 서버 처리 결과이며 상대의 수신 여부를 보장하지 않습니다.

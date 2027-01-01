@@ -18,10 +18,11 @@ internal static class Probe
             return (query,fc<=2);
         }
         string text = check.Address.Trim().ToUpperInvariant();
-        if (text.StartsWith(@"U1\G",StringComparison.Ordinal)) text=text[3..];
-        bool module = text.StartsWith('G');
-        bool extended = module ? preset=="rd77ms2" : preset=="iqr";
-        var device = module ? new Device(0xab,uint.Parse(text.AsSpan(1))) : Device.Parse(text);
+        bool servo = preset is "qd77ms4" or "rd77ms2";
+        if (servo && text.StartsWith('G')) text = @"U1\" + text;
+        var device = Device.Parse(text);
+        bool module = device.Module.HasValue;
+        bool extended = preset=="iqr" || module && preset=="rd77ms2";
         int sub = (extended ? 2 : 0) | (module ? 128 : device.IsBit ? 1 : 0);
         using var output = new MemoryStream();
         using var w = new BinaryWriter(output);
@@ -33,7 +34,7 @@ internal static class Probe
         if (extended) w.Write((byte)(device.Index >> 24));
         w.Write(device.Code);
         if (extended) w.Write((byte)0);
-        if (module) w.Write(Convert.FromHexString("00000100F8"));
+        if (module) { w.Write((ushort)0); w.Write(device.Module!.Value); w.Write((byte)0xf8); }
         w.Write((ushort)check.Count);
         var frame = output.ToArray();
         BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(7),(ushort)(frame.Length-9));

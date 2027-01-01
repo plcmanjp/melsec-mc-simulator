@@ -73,6 +73,28 @@ if (args is ["--serve", var series, var mode])
         edited.Read("holding:0")[0]==10 && edited.Phase==1,"Reject stale local Modbus edits");
 }
 
+{
+    var cells = new DeviceMemory();
+    cells.SetMany(new Dictionary<string,ushort>{{@"UA\G800",1234},{"M1",1}});
+    var copy = cells.Export();
+    cells.Clear();
+    cells.Replace(copy);
+    Check(cells.Get(@"UA\G800")==1234 && cells.Get("M1")==1,"module project round trip");
+    try { cells.Replace(new Dictionary<string,ushort>{{"D1",44},{"M1",2}}); throw new Exception("bad project"); }
+    catch (ArgumentException) { Check(cells.Get("D1")==0 && cells.Get("M1")==1,"project rejection is atomic"); }
+
+    var log=new ReadTrace();
+    var request=Encoding.ASCII.GetBytes("5400ABCD000000FF03FF000018001004010000D*0001000001");
+    var reply=Encoding.ASCII.GetBytes("D400ABCD000000FF03FF000008000004D2");
+    log.Record(4,0,request,reply,Fault.None,"read");
+    var entry=log.Snapshot(0).Single();
+    var row=new CapturedFrame(entry.sequence,0,4,entry.request,entry.response,entry.mode,entry.reason).Describe(false);
+    Check(row.Command.Contains("D100") && row.Kind.Contains("4E") && row.Code=="0000" &&
+        log.Snapshot(1).Length==0,"4E capture cursor and ASCII frame analysis");
+    var mb=new CapturedFrame(2,1,1,"0001000000060101000A0001","000100000003018104","None","injected").Describe(true);
+    Check(mb.Command.Contains("10") && mb.Code.Contains("04"),"Modbus capture exception");
+}
+
 var local = OperatorInput.Connection(false,"","","5007",true,true,false,false,new());
 Check(local.Address == "127.0.0.1" && !local.AllowWrites,"local profile");
 var lan = OperatorInput.Connection(true,"192.168.1.4","192.168.1.7","5007",true,false,true,false,new());

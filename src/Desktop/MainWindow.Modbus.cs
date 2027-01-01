@@ -9,6 +9,7 @@ public partial class MainWindow
 {
     private const string McConnectionHint = "사설 LAN은 지정한 상대 IP의 TCP 접속만 받습니다. 접속 범위를 변경하거나 서버를 중지하면 쓰기 허용이 해제됩니다.";
     private readonly ModbusMemory modbusMemory = new();
+    private bool modbusMemoryChanged;
     private bool IsModbus => ProtocolBox?.SelectedIndex == 1;
 
     private void ProtocolChanged(object sender, SelectionChangedEventArgs e)
@@ -155,7 +156,7 @@ public partial class MainWindow
             }
             ShowModbusValue(value);
             row.Value = value;
-            localMemoryChanged = true;
+            modbusMemoryChanged = true;
             SetNotice($"{row.Address} 로컬 값 적용 완료. 값 {value}");
             EnqueueLog("조작", $"Modbus {row.Address} = {value}");
         }

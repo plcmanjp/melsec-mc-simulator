@@ -4,7 +4,7 @@ using System.Buffers.Binary;
 
 namespace McSimulator;
 
-internal readonly record struct Device(byte Code, uint Index)
+internal readonly record struct Device(byte Code, uint Index, ushort? Module = null)
 {
     internal bool IsBit => Code is 0x90 or 0x91 or 0x92 or 0x9c or 0x9d or 0xa0;
     internal bool Valid => IsBit || Code is 0xa8 or 0xa9 or 0xb0 or 0xb4;
@@ -18,6 +18,16 @@ internal readonly record struct Device(byte Code, uint Index)
     internal static Device Parse(string address)
     {
         var text = address.Trim().ToUpperInvariant();
+        if (text.StartsWith('U'))
+        {
+            int split = text.IndexOf(@"\G", StringComparison.Ordinal);
+            if (split is >= 2 and <= 4 &&
+                ushort.TryParse(text.AsSpan(1,split-1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort module) &&
+                uint.TryParse(text.AsSpan(split+2), NumberStyles.None, CultureInfo.InvariantCulture, out uint head) &&
+                !text.AsSpan(split+2).ContainsAnyExceptInRange('0','9'))
+                return new(0xab,head,module);
+            throw new FormatException(@"모듈 주소 예시 U1\G800");
+        }
         int prefix = text.Length > 1 && text[..2] is "ZR" or "SD" or "SM" ? 2 : 1;
         if (text.Length <= prefix || !Codes.TryGetValue(text[..prefix], out var code))
             throw new FormatException("지원하지 않는 주소입니다.");
@@ -32,6 +42,7 @@ internal readonly record struct Device(byte Code, uint Index)
 
     public override string ToString()
     {
+        if (Module is ushort module) return FormattableString.Invariant($@"U{module:X}\G{Index}");
         byte key = Code;
         return Codes.First(p => p.Value == key).Key + Index.ToString(
             Code is 0x9c or 0x9d or 0xa0 or 0xb4 ? "X" : "D", CultureInfo.InvariantCulture);
@@ -59,7 +70,7 @@ public sealed class DeviceMemory
     {
         if (cells.TryGetValue(d, out var v)) return v;
         // Diagnostic devices are stable even when ordinary demo counters are enabled.
-        if (!demo || d.Code is 0x91 or 0xa9) return 0;
+        if (d.Module!=null || !demo || d.Code is 0x91 or 0xa9) return 0;
         if (d.IsBit) return (ushort)(((d.Index + seconds / 2) & 1) == 0 ? 1 : 0);
         if (d.Index < 6) return BinaryPrimitives.ReadUInt16LittleEndian("HELLO WORLD\0"u8[((int)d.Index * 2)..]);
         return unchecked((ushort)(d.Index + seconds));
@@ -83,6 +94,23 @@ public sealed class DeviceMemory
             foreach (var (key, value) in batch) cells[key] = value;
         }
     }
+    internal Dictionary<string,ushort> Export()
+    {
+        lock (cells) return cells.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value);
+    }
+
+    internal void Replace(IReadOnlyDictionary<string,ushort> values)
+    {
+        var validated = new DeviceMemory();
+        validated.SetMany(values);
+        lock (cells)
+        {
+            cells.Clear();
+            foreach (var pair in validated.cells) cells.Add(pair.Key,pair.Value);
+            timer.Restart();
+        }
+    }
+
     public void Clear() { lock (cells) { cells.Clear(); timer.Restart(); } }
 
     internal ushort[] Read(Device first, int count)

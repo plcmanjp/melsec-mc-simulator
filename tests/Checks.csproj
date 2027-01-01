@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../src/Engine/Engine.csproj" />
     <Compile Include="../src/Desktop/StepFields.cs" Link="StepFields.cs" />
+    <Compile Include="../src/Desktop/CapturedFrame.cs" Link="CapturedFrame.cs" />
     <Compile Include="../src/Desktop/EditorFile.cs" Link="EditorFile.cs" />
   </ItemGroup>
   <ItemGroup><Compile Include="../src/Desktop/OperatorInput.cs" Link="OperatorInput.cs" /></ItemGroup>

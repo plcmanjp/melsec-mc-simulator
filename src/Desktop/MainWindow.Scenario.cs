@@ -4,12 +4,15 @@ using System.Text.Json;
 using Microsoft.Win32;
 using System.Windows.Controls;
 using System.Windows;
+using System.Windows.Media;
 
 namespace McSimulator.Desktop;
 
 public partial class MainWindow
 {
+    private readonly Queue<(long Time, ushort Value)> scenarioHistory = new();
     private PeriodicScenario? scenario;
+    private long scenarioOrigin;
 
     private sealed record Recipe(string Address, int Interval, int Mode);
 
@@ -38,17 +41,40 @@ public partial class MainWindow
         catch (FormatException ex) { ShowError(ex.Message); }
     }
 
-    private void LoadScenario(object sender, RoutedEventArgs e)
+    private async void LoadScenario(object sender, RoutedEventArgs e)
     {
-        if (scenario != null) { SetNotice("시나리오를 중지한 뒤 설정을 여세요."); return; }
+        if (scenario is not null)
+        {
+            SetNotice("시나리오를 중지한 뒤 설정을 여세요.");
+            return;
+        }
+
         var dialog = new OpenFileDialog { Filter = "JSON (*.json)|*.json" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        LoadScenarioButton.IsEnabled = false;
         try
         {
-            using var file = File.OpenRead(dialog.FileName);
-            if (file.Length > 4096) throw new FormatException("설정 파일은 최대 4KB입니다.");
-            using var reader = new StreamReader(file);
-            var recipe = ValidateRecipe(JsonSerializer.Deserialize<Recipe>(reader.ReadToEnd()));
+            var loaded = await Task.Run(() =>
+            {
+                using var file = File.OpenRead(dialog.FileName);
+                if (file.Length > 4096)
+                {
+                    throw new FormatException("설정 파일은 최대 4KB입니다.");
+                }
+
+                return JsonSerializer.Deserialize<Recipe>(file);
+            });
+            if (scenario is not null || IsModbus || servo is not null || projectBusy)
+            {
+                SetNotice("시나리오 설정은 중지된 일반 MC 시나리오에서 열 수 있습니다.");
+                return;
+            }
+
+            var recipe = ValidateRecipe(loaded);
             ScenarioAddressBox.Text = recipe.Address;
             ScenarioModeBox.SelectedIndex = recipe.Mode;
             IntervalBox.Text = recipe.Interval.ToString(CultureInfo.InvariantCulture);
@@ -57,6 +83,10 @@ public partial class MainWindow
         catch (Exception ex) when (ex is FormatException or JsonException or IOException or UnauthorizedAccessException)
         {
             ShowError(ex.Message);
+        }
+        finally
+        {
+            LoadScenarioButton.IsEnabled = true;
         }
     }
 
@@ -76,6 +106,9 @@ public partial class MainWindow
             Watch(address, memory.Get(address));
             if (mode == 4) { memory.Set(address,1); localMemoryChanged = true; }
             scenario = new PeriodicScenario(address, interval, mode);
+            scenarioOrigin = Environment.TickCount64;
+            scenarioHistory.Clear();
+            RecordScenarioValue(memory.Get(address), scenarioOrigin);
             ScenarioState.Text = $"{address} / {((ComboBoxItem)ScenarioModeBox.SelectedItem).Content} / {interval} ms";
             ScenarioSettings.IsEnabled = false;
             StartScenarioButton.IsEnabled = false;
@@ -98,7 +131,11 @@ public partial class MainWindow
             return;
         }
 
-        if (scenario.Mode == 4) memory.Set(scenario.Address,0);
+        if (scenario.Mode == 4)
+        {
+            memory.Set(scenario.Address, 0);
+            RecordScenarioValue(0, Environment.TickCount64);
+        }
         scenario = null;
         ScenarioState.Text = "시나리오가 중지되어 있습니다.";
         ScenarioSettings.IsEnabled = true;
@@ -128,6 +165,7 @@ public partial class MainWindow
         try
         {
             memory.Set(active.Address, next);
+            RecordScenarioValue(next, now);
             localMemoryChanged = true;
             active.NextTick = now + active.Interval;
         }
@@ -136,6 +174,31 @@ public partial class MainWindow
             StopScenario();
             ShowError($"주기 시나리오를 중지했습니다. {ex.Message}");
         }
+    }
+
+    private void RecordScenarioValue(ushort value, long timestamp)
+    {
+        scenarioHistory.Enqueue((timestamp - scenarioOrigin, value));
+        if (scenarioHistory.Count > 60)
+        {
+            scenarioHistory.Dequeue();
+        }
+
+        var first = scenarioHistory.Peek().Time;
+        var last = timestamp - scenarioOrigin;
+        var low = scenarioHistory.Min(sample => sample.Value);
+        var high = scenarioHistory.Max(sample => sample.Value);
+        double duration = Math.Max(1, last - first);
+        double span = Math.Max(1, high - low);
+        var points = new PointCollection(scenarioHistory.Select(sample =>
+            new Point(2 + 316 * (sample.Time - first) / duration, 60 - 56 * (sample.Value - low) / span)));
+        if (points.Count == 1)
+        {
+            points.Add(new Point(318, points[0].Y));
+        }
+
+        ScenarioPlot.Points = points;
+        ScenarioSampleText.Text = $"경과 {last / 1000.0:F2}초   현재 {value:N0}   최근 {scenarioHistory.Count}점 범위 {low:N0}~{high:N0}";
     }
 
     private sealed class PeriodicScenario(string address, int interval, int mode)

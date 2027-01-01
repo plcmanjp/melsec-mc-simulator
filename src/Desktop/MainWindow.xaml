@@ -11,7 +11,7 @@
       <RowDefinition Height="12" />
       <RowDefinition />
       <RowDefinition Height="12" />
-      <RowDefinition Height="150" />
+      <RowDefinition Height="0.3*" MinHeight="88" MaxHeight="150" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
@@ -110,7 +110,8 @@
       </Border>
 
       <Border Grid.Column="2" Style="{StaticResource Card}">
-        <TabControl x:Name="WorkspaceTabs" BorderThickness="0" Background="White" Padding="0">
+        <ScrollViewer x:Name="WorkspaceScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <TabControl x:Name="WorkspaceTabs" MinHeight="414" Height="{Binding ViewportHeight, ElementName=WorkspaceScroll}" BorderThickness="0" Background="White" Padding="0">
           <TabItem x:Name="MemoryTab" Header="가상 메모리" Padding="14,7">
             <Grid Margin="0,12,0,0">
               <Grid.RowDefinitions>
@@ -119,7 +120,19 @@
                 <RowDefinition />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <TextBlock Text="디바이스 값" Style="{StaticResource TitleText}" />
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="디바이스 모니터" Style="{StaticResource TitleText}" VerticalAlignment="Center" />
+                <ComboBox x:Name="MonitorFormatBox" Grid.Column="1" SelectedIndex="0" Width="141"
+                          AutomationProperties.Name="워드 표시 형식" SelectionChanged="MonitorFormatChanged">
+                  <ComboBoxItem Content="16비트 부호 없음" />
+                  <ComboBoxItem Content="16비트 부호 있음" />
+                  <ComboBoxItem Content="32비트 부호 없음" />
+                  <ComboBoxItem Content="32비트 부호 있음" />
+                  <ComboBoxItem Content="32비트 실수" />
+                  <ComboBoxItem Content="ASCII 문자열" />
+                </ComboBox>
+              </Grid>
               <Grid Grid.Row="1" Margin="0,8,0,8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
@@ -129,7 +142,7 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Label Content="주소" Target="{Binding ElementName=DeviceBox}" VerticalAlignment="Center" />
-                <TextBox x:Name="DeviceBox" Grid.Column="1" Text="D100" Margin="0,0,8,0" />
+                <TextBox x:Name="DeviceBox" Grid.Column="1" Text="D100" ToolTip="D100, X1A, U1\G800 형식" Margin="0,0,8,0" />
                 <Label Grid.Column="2" Content="값" Target="{Binding ElementName=ValueBox}" VerticalAlignment="Center" />
                 <TextBox x:Name="ValueBox" Grid.Column="3" Text="0" Margin="0,0,8,0" />
                 <WrapPanel Grid.Column="4">
@@ -145,7 +158,8 @@
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="*" />
                   <DataGridTextColumn Header="현재 값" Binding="{Binding Value}" Width="*" />
-                  <DataGridTextColumn Header="HEX" Binding="{Binding Value, StringFormat={}{0:X4}}" Width="*" />
+                  <DataGridTextColumn Header="HEX" Binding="{Binding Value, StringFormat={}{0:X4}}" Width="0.8*" />
+                  <DataGridTextColumn Header="해석 값" Binding="{Binding Decoded}" Width="1.4*" />
                 </DataGrid.Columns>
               </DataGrid>
               <StackPanel Grid.Row="3" Margin="0,8,0,0">
@@ -160,8 +174,12 @@
                     <Button Content="CSV 저장" Click="ExportMemory" />
                   </WrapPanel>
                 </Grid>
+                <WrapPanel Margin="0,5,0,0">
+                  <Button Content="프로젝트 열기" Click="OpenMemoryProject" Margin="0,0,5,0" />
+                  <Button Content="프로젝트 저장" Click="SaveMemoryProject" />
+                </WrapPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
-                           Text="D, ZR, SD, M, L, SM은 십진 주소, W, X, Y, B는 16진 주소입니다. 비트 값은 0 또는 1입니다. CSV 저장 범위는 현재 목록입니다." />
+                           Text="32비트는 하위 워드부터 읽고, ASCII는 최대 8워드를 읽습니다. CSV에는 모니터 목록이 저장됩니다." />
               </StackPanel>
             </Grid>
           </TabItem>
@@ -200,10 +218,20 @@
                   <Button x:Name="StartScenarioButton" Content="시나리오 시작" Click="StartScenario" Style="{StaticResource Primary}" Margin="0,0,7,0" />
                   <Button x:Name="StopScenarioButton" Content="시나리오 중지" Click="StopScenarioClick" IsEnabled="False" />
                 </StackPanel>
+                <TextBlock Text="최근 센서값" FontWeight="SemiBold" Margin="0,10,0,3" />
+                <Border Background="#F3F8F8" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5">
+                  <Viewbox Height="72" Stretch="Fill" Margin="5,2">
+                    <Canvas Width="320" Height="64">
+                      <Polyline x:Name="ScenarioPlot" Stroke="{StaticResource Accent}" StrokeThickness="1.6" />
+                    </Canvas>
+                  </Viewbox>
+                </Border>
+                <TextBlock x:Name="ScenarioSampleText" Text="시나리오를 시작하면 값과 경과 시간이 표시됩니다."
+                           Style="{StaticResource Hint}" Margin="0,4,0,1" />
                 <TextBlock x:Name="ScenarioState" Text="시나리오가 중지되어 있습니다." Style="{StaticResource Hint}" Margin="0,10,0,0" />
                 <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                   <Button Content="설정 저장" Click="SaveScenario" Margin="0,0,7,0"/>
-                  <Button Content="설정 열기" Click="LoadScenario"/>
+                  <Button x:Name="LoadScenarioButton" Content="설정 열기" Click="LoadScenario"/>
                 </StackPanel>
               </StackPanel>
             </ScrollViewer>
@@ -342,10 +370,14 @@
               </StackPanel>
             </ScrollViewer>
           </TabItem>
+          <TabItem Header="프레임 분석" Padding="14,7">
+            <local:FrameInspector x:Name="FrameView" />
+          </TabItem>
           <TabItem Header="시험 시나리오" Padding="14,7">
             <local:ScenarioEditor x:Name="Editor" />
           </TabItem>
         </TabControl>
+        </ScrollViewer>
       </Border>
     </Grid>
 

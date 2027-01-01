@@ -4,7 +4,7 @@ namespace McSimulator;
 
 internal sealed class ReadTrace
 {
-    private sealed record Entry(long sequence,long ticks,long connection,long phase,string request,string? response,string mode,string reason);
+    internal sealed record Entry(long sequence,long ticks,long connection,long phase,string request,string? response,string mode,string reason);
     private readonly Queue<Entry> entries = new();
     private long last, phase;
     internal object Sync { get; } = new();
@@ -20,6 +20,11 @@ internal sealed class ReadTrace
                 Convert.ToHexString(request),response==null ? null : Convert.ToHexString(response),
                 mode.ToString(),response==null && mode is not (Fault.Disconnect or Fault.Drop) ? "incomplete" : reason));
         }
+    }
+
+    internal Entry[] Snapshot(long after)
+    {
+        lock (entries) return last<=after ? [] : entries.Where(e=>e.sequence>after).ToArray();
     }
 
     internal object Page(long after,int limit)

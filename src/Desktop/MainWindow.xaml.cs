@@ -87,7 +87,7 @@ public partial class MainWindow : Window
 
     private async void StartServer(object sender, RoutedEventArgs e)
     {
-        if (server is not null || transitioning)
+        if (server is not null || transitioning || projectBusy)
         {
             return;
         }
@@ -123,6 +123,8 @@ public partial class MainWindow : Window
             candidate.Log += ReceiveServerLog;
             await Task.Run(candidate.Start);
             server = candidate;
+            serverWritesAllowed = options.AllowWrites;
+            FrameView.Attach(modbus);
             candidate = null;
             var transport = modbus ? $"Modbus TCP / Unit {options.Unit}" : options.Tcp && options.Udp ? "TCP / UDP" : options.Tcp ? "TCP" : "UDP";
             var access = options.AllowWrites ? "TCP 가상 메모리 쓰기 허용" : "클라이언트 읽기 전용";
@@ -170,6 +172,10 @@ public partial class MainWindow : Window
         try
         {
             await Task.Run(async () => await running.DisposeAsync());
+            FrameView.Collect(running.Trace);
+            if (running.IsModbus) modbusMemoryChanged |= running.HasAppliedWrites;
+            else localMemoryChanged |= running.HasAppliedWrites;
+            serverWritesAllowed = false;
             running.Log -= ReceiveServerLog;
             server = null;
             WriteBox.IsChecked = false;
@@ -196,13 +202,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (transitioning || closing)
+        if (transitioning || closing || projectBusy || FrameView.FileBusy)
         {
             e.Cancel = true;
             return;
         }
 
-        if (localMemoryChanged &&
+        if ((localMemoryChanged || modbusMemoryChanged || (serverWritesAllowed && server != null)) &&
             MessageBox.Show(this, "창을 닫으면 메모리 값이 사라집니다. 종료할까요?", "가상 메모리",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
@@ -390,10 +396,10 @@ public partial class MainWindow : Window
         }
         else if (servo is null)
         {
-            RunScenario();
-            foreach (var row in rows)
+            if (!projectBusy)
             {
-                row.Value = memory.Get(row.Address);
+                RunScenario();
+                RefreshMemoryRows();
             }
         }
         else
@@ -404,6 +410,7 @@ public partial class MainWindow : Window
         var running = server;
         if (running is not null)
         {
+            FrameView.Collect(running.Trace);
             CountersText.Text = $"연결 {running.Clients:N0}    요청 {running.Requests:N0}    오류 {running.Errors:N0}";
         }
         else
@@ -547,6 +554,7 @@ public partial class MainWindow : Window
     private sealed class MemoryRow(string address, ushort value) : INotifyPropertyChanged
     {
         private ushort value = value;
+        private string decoded = "";
 
         public string Address { get; } = address;
 
@@ -559,6 +567,19 @@ public partial class MainWindow : Window
                 {
                     this.value = value;
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+                }
+            }
+        }
+
+        public string Decoded
+        {
+            get => decoded;
+            set
+            {
+                if (decoded != value)
+                {
+                    decoded = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Decoded)));
                 }
             }
         }
