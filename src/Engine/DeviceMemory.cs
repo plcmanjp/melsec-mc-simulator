@@ -1,0 +1,110 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Buffers.Binary;
+
+namespace McSimulator;
+
+internal readonly record struct Device(byte Code, uint Index)
+{
+    internal bool IsBit => Code is 0x90 or 0x92 or 0x9c or 0x9d or 0xa0;
+    internal bool Valid => IsBit || Code is 0xa8 or 0xb0 or 0xb4;
+    private static readonly Dictionary<string,byte> Codes = new()
+    {
+        ["M"]=0x90, ["L"]=0x92, ["X"]=0x9c, ["Y"]=0x9d,
+        ["B"]=0xa0, ["D"]=0xa8, ["ZR"]=0xb0, ["W"]=0xb4
+    };
+
+    internal static Device Parse(string address)
+    {
+        var text = address.Trim().ToUpperInvariant();
+        int prefix = text.StartsWith("ZR", StringComparison.Ordinal) ? 2 : 1;
+        if (text.Length <= prefix || !Codes.TryGetValue(text[..prefix], out var code))
+            throw new FormatException("지원하지 않는 주소입니다.");
+        bool hex = code is 0x9c or 0x9d or 0xa0 or 0xb4;
+        var digits = text.AsSpan(prefix);
+        if (digits.ContainsAnyExcept(hex ? "0123456789ABCDEF" : "0123456789") ||
+            !uint.TryParse(digits, hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None,
+            CultureInfo.InvariantCulture, out var index))
+            throw new FormatException("디바이스 번호를 확인하세요.");
+        return new(code, index);
+    }
+
+    public override string ToString()
+    {
+        byte key = Code;
+        return Codes.First(p => p.Value == key).Key + Index.ToString(
+            Code is 0x9c or 0x9d or 0xa0 or 0xb4 ? "X" : "D", CultureInfo.InvariantCulture);
+    }
+}
+
+public sealed class DeviceMemory
+{
+    private readonly Dictionary<Device,ushort> cells = [];
+    private readonly Stopwatch timer = Stopwatch.StartNew();
+    private bool demo;
+    public bool Demo
+    {
+        get { lock (cells) return demo; }
+        set { lock (cells) { if (demo != value) timer.Restart(); demo = value; } }
+    }
+
+    public ushort Get(string address)
+    {
+        var device = Device.Parse(address);
+        lock (cells) return Value(device, timer.ElapsedMilliseconds / 1000);
+    }
+
+    private ushort Value(Device d, long seconds)
+    {
+        if (cells.TryGetValue(d, out var v)) return v;
+        if (!demo) return 0;
+        if (d.IsBit) return (ushort)(((d.Index + seconds / 2) & 1) == 0 ? 1 : 0);
+        if (d.Index < 6) return BinaryPrimitives.ReadUInt16LittleEndian("HELLO WORLD\0"u8[((int)d.Index * 2)..]);
+        return unchecked((ushort)(d.Index + seconds));
+    }
+
+    public void Set(string address, ushort value) => Write(Device.Parse(address), [value]);
+
+    public void SetMany(IReadOnlyDictionary<string, ushort> values)
+    {
+        var batch = new Dictionary<Device, ushort>();
+        foreach (var (key, value) in values)
+        {
+            var d = Device.Parse(key);
+            if (d.IsBit && value > 1 || !batch.TryAdd(d,value))
+                throw new ArgumentException("비트 값이나 중복 주소를 확인하세요.");
+        }
+        lock (cells)
+        {
+            if (cells.Count + batch.Keys.Count(k => !cells.ContainsKey(k)) > 262144)
+                throw new InvalidOperationException("가상 메모리 한도에 도달했습니다.");
+            foreach (var (key, value) in batch) cells[key] = value;
+        }
+    }
+    public void Clear() { lock (cells) { cells.Clear(); timer.Restart(); } }
+
+    internal ushort[] Read(Device first, int count)
+    {
+        var result = new ushort[count];
+        lock (cells)
+        {
+            long t = timer.ElapsedMilliseconds / 1000;
+            for (uint i = 0; i < count; i++) result[i] = Value(first with { Index = first.Index + i }, t);
+        }
+        return result;
+    }
+
+    internal void Write(Device first, ReadOnlySpan<ushort> values)
+    {
+        if (first.IsBit && values.ContainsAnyExcept((ushort)0, (ushort)1))
+            throw new ArgumentException("비트는 0 또는 1만 허용합니다.");
+        lock (cells)
+        {
+            int added = 0;
+            for (uint i = 0; i < values.Length; i++)
+                if (!cells.ContainsKey(first with { Index = first.Index + i })) added++;
+            if (cells.Count + added > 262144) throw new InvalidOperationException("가상 메모리 한도에 도달했습니다.");
+            for (uint i = 0; i < values.Length; i++) cells[first with { Index = first.Index + i }] = values[(int)i];
+        }
+    }
+}

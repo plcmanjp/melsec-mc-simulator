@@ -1,0 +1,17 @@
+bin/
+obj/
+dist/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+*.log
+*.pfx
+*.snk
+*.nupkg
+*.zip
+*.db
+*.csv
+*.ini
+*.local.json

@@ -1,0 +1,113 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Buffers.Binary;
+using McSimulator;
+using McSimulator.Desktop;
+
+static int Port()
+{
+    using var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    return ((IPEndPoint)listener.LocalEndpoint).Port;
+}
+
+static void Check(bool ok, string name)
+{
+    if (!ok) throw new Exception(name);
+    Console.WriteLine($"PASS {name}");
+}
+
+static byte[] Bytes(string hex) => Convert.FromHexString(hex);
+static async Task<byte[]> Exchange(TcpClient client, string hex)
+{
+    using var timeout = new CancellationTokenSource(3000);
+    var stream = client.GetStream();
+    var request = Bytes(hex);
+    await stream.WriteAsync(request.AsMemory(0,4),timeout.Token);
+    await stream.WriteAsync(request.AsMemory(4),timeout.Token);
+    byte[] header = new byte[9];
+    await stream.ReadExactlyAsync(header, timeout.Token);
+    byte[] body = new byte[BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(7))];
+    await stream.ReadExactlyAsync(body, timeout.Token);
+    return body;
+}
+
+int port = Port();
+if (args is ["--serve", var series, var mode])
+{
+    await using var test = new VirtualPlc(new("127.0.0.1",port,Udp:true,AllowWrites:mode=="VirtualWrite",IqR:series=="R"));
+    test.Memory.Demo = true;
+    test.Memory.Set("D100", 4321);
+    test.Memory.Set("M100", 1);
+    test.Fault = mode=="VirtualWrite" ? Fault.None : Enum.Parse<Fault>(mode);
+    test.DelayMs = 500;
+    test.Start();
+    Console.WriteLine(port);
+    await Console.In.ReadLineAsync();
+    return;
+}
+
+var local = OperatorInput.Connection(false,"","","5007",true,true,false,false,new());
+Check(local.Address == "127.0.0.1" && !local.AllowWrites,"local profile");
+var lan = OperatorInput.Connection(true,"192.168.1.4","192.168.1.7","5007",true,false,true,false,new());
+Check(!lan.Udp && lan.AllowedPeer=="192.168.1.7" && lan.AllowWrites,"LAN profile");
+Check(OperatorInput.ParseCsv(["Address,Value","d001,0x10","Xf,1"])["D1"]==16,"CSV");
+try { OperatorInput.ParseCsv(["Address,Value","D1,0","D01,2"]); throw new Exception("duplicate accepted"); }
+catch (FormatException) { Check(true,"duplicate rejected"); }
+
+foreach (var option in new ServerOptions[]
+{
+    new("0.0.0.0",port), new("192.168.0.10",port), new("192.168.0.10",port,Udp:true,AllowedPeer:"192.168.0.2"),
+    new("127.0.0.1",port,Tcp:false,Udp:true,AllowWrites:true)
+})
+{
+    await using var denied = new VirtualPlc(option);
+    try { denied.Start(); throw new Exception("unsafe listener"); }
+    catch (ArgumentException) { Check(true,"binding policy"); }
+}
+
+const string cpu = "500000FFFF03000600100001010000";
+const string word = "500000FFFF03000C00100001040000640000A80200";
+const string write = "500000FFFF03001000100001140000640000A802003412CDAB";
+const string bits = "500000FFFF03000C00100001040100640000900300";
+const string setBits = "500000FFFF03000E001000011401006400009003001010";
+await using (var closed = new VirtualPlc(new("127.0.0.1",port)))
+{
+    closed.Start();
+    using var c = new TcpClient("127.0.0.1",port);
+    Check((await Exchange(c,write))[0] != 0 && closed.Memory.Get("D100") == 0,"default deny");
+}
+
+await using var plc = new VirtualPlc(new("127.0.0.1",port,Udp:true,AllowWrites:true));
+plc.Log += _ => throw new InvalidOperationException("closed log view");
+plc.Start();
+using var a = new TcpClient("127.0.0.1",port);
+using var b = new TcpClient("127.0.0.1",port);
+Check(Encoding.ASCII.GetString(await Exchange(a,cpu),2,16).Trim()=="Q06UDVCPU","CPU model");
+Check((await Exchange(a,write)).SequenceEqual(Bytes("0000")),"virtual write");
+Check((await Exchange(b,word)).SequenceEqual(Bytes("00003412CDAB")),"second client");
+Check((await Exchange(a,setBits)).SequenceEqual(Bytes("0000")),"3 packed bits");
+Check((await Exchange(b,bits)).SequenceEqual(Bytes("00001010")),"packed read");
+Check((await Exchange(a,setBits[..^4]+"0020"))[0]!=0 && plc.Memory.Get("M100")==1,"atomic rejection");
+Check((await Exchange(a,write.Replace("640000","FFFFFF")))[0]!=0,"address wrap");
+Check((await Exchange(a,write.Replace("A80200","A80100")))[0]!=0,"count mismatch");
+Check((await Exchange(a,write.Replace("FFFF03","FEFF03")))[0]!=0,"invalid route");
+using var udp = new UdpClient();
+udp.Connect(IPAddress.Loopback,port);
+using var limit = new CancellationTokenSource(3000);
+await udp.SendAsync(Bytes(write.Replace("3412","0000")));
+Check((await udp.ReceiveAsync(limit.Token)).Buffer[9]!=0 && plc.Memory.Get("D100")==0x1234,"UDP deny");
+await udp.SendAsync(Bytes(word));
+Check((await udp.ReceiveAsync(limit.Token)).Buffer[11..].SequenceEqual(Bytes("3412CDAB")),"UDP read");
+plc.Fault = Fault.Split;
+Check((await Exchange(a,word)).Length == 6,"split reply");
+plc.Fault = Fault.EndCode;
+Check((await Exchange(a,word))[0] == 0x51,"end code");
+try { plc.Memory.SetMany(new Dictionary<string,ushort> { ["D100"]=8, ["X0"]=2 }); throw new Exception("expected rejection"); }
+catch (ArgumentException) { Check(plc.Memory.Get("D100")==0x1234,"atomic import"); }
+plc.Memory.Clear();
+plc.Memory.Demo = true;
+Check(plc.Memory.Get("D0")==0x4548,"text demo");
+await plc.StopAsync().WaitAsync(TimeSpan.FromSeconds(3));
+Check(plc.Clients == 0,"stop with clients");
