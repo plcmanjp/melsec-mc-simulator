@@ -21,7 +21,9 @@ foreach ($file in 'vplc.exe','vplc.dll','vplc.deps.json','vplc.runtimeconfig.jso
     Copy-Item -LiteralPath (Join-Path $cliStage $file) -Destination $stage
 }
 [void][IO.Directory]::CreateDirectory((Join-Path $stage 'examples'))
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples/agent.py') -Destination (Join-Path $stage 'examples')
+foreach ($file in 'agent.py','monitor.json','servo.json') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "examples/$file") -Destination (Join-Path $stage 'examples')
+}
 foreach ($file in 'LICENSE','NOTICE','README.md','README.ko.md','CLI.md','CONTRIBUTING.md') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
 }

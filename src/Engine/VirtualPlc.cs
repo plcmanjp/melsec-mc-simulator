@@ -18,6 +18,8 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
     public long WriteRequests => Interlocked.Read(ref writeRequests);
     private long writeRequests;
     public event Action<string>? Log;
+    // A scenario can cancel its own timed-out read without affecting other clients.
+    internal volatile Func<int,CancellationToken>? ObserveProbe;
 
     public ushort[] Inspect(string address, int count = 1)
     {
@@ -149,6 +151,8 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
                 byte[] request = new byte[9 + length];
                 header.CopyTo(request, 0);
                 await stream.ReadExactlyAsync(request.AsMemory(9), idle.Token);
+                var probe = ObserveProbe?.Invoke(((IPEndPoint)client.Client.RemoteEndPoint!).Port) ?? default;
+                using var registration = probe.Register(idle.Cancel);
                 var (response, mode) = await Process(request, false, idle.Token);
                 if (mode == Fault.Disconnect) return;
                 if (mode == Fault.Drop) continue;

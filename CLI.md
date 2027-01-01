@@ -13,6 +13,35 @@
 - `serve`는 MC 서버를 엽니다. 표준 출력의 첫 줄에서 `ok`, `event == "ready"`, `protocol == 1`을 확인한 뒤 `result.bind`와 `result.port`를 클라이언트에 전달하세요. 로컬 시험은 `--port 0`으로 빈 포트를 자동 배정받을 수 있습니다.
 - `stdio`는 소켓 없이 같은 프로세스의 값을 여러 번 설정하고 읽습니다. 이때 `running`은 서버가 없으므로 false입니다.
 
+## JSON 시나리오
+
+```powershell
+.\vplc.exe run --file examples/monitor.json
+.\vplc.exe run --file examples/servo.json
+```
+
+`run`은 UTF-8 JSON 파일의 모든 단계를 먼저 검사합니다. 루프백 TCP 서버를 열고 각 expect에서 MC 3E 읽기 요청을 보내 응답을 비교한 뒤 서버를 닫습니다. 기본 포트는 자동 배정됩니다. 고정 포트가 필요한 경우 파일 경로 뒤에 `--port 5007`을 추가하세요. 시나리오 파일에는 외부 접속 주소나 실행 명령을 넣을 수 없습니다.
+
+```json
+{
+  "preset": "q",
+  "steps": [
+    {"op":"set","values":{"D100":42}},
+    {"op":"expect","address":"D100","values":[42]},
+    {"op":"fault","value":"Drop"},
+    {"op":"expect","address":"D100","error":"timeout","timeoutMs":300},
+    {"op":"fault","value":"None"},
+    {"op":"expect","address":"D100","values":[42]}
+  ]
+}
+```
+
+- preset은 아래 표의 네 값 중 하나입니다. steps에는 set, clear, demo, mode, fault와 함께 wait, expect를 사용합니다. `{"op":"wait","ms":500}`처럼 1~60000ms 기다릴 수 있습니다.
+- expect는 주소와 함께 values 또는 error 중 하나를 지정합니다. values는 연속된 워드나 비트의 배열입니다. error는 timeout, disconnect, bad_length, end_code_0051을 지원합니다. 오류 검사는 1점을 읽습니다. 응답 제한 timeoutMs는 50~30000이며 기본 1500입니다.
+- 파일은 최대 256KiB, 1~256단계, expect 최소 1개입니다. 대기 시간과 응답 제한의 합은 300초 이내입니다. 지연 시험은 짧은 제한과 긴 지연을 함께 지정하면 timeout으로 확인할 수 있습니다.
+- 표준 출력에 JSON 한 줄을 반환합니다. checks, passed, failed와 results의 step(1부터 시작), expected, actual, elapsedMs를 확인하세요. 불일치 후에도 다음 검사를 실행합니다. status.errors에는 의도한 통신 오류도 포함됩니다. 시나리오 성공 여부는 ok로 판단하세요.
+- 종료 코드는 전체 일치 0, 불일치 1, 파일 또는 옵션 오류 2, 바인딩 오류 3입니다. 결과는 내장 클라이언트가 관측한 통신 동작을 나타냅니다. 다른 앱의 표시나 복구는 해당 앱에서 따로 확인하세요.
+
 ## 자동화
 
 [Python 예제](examples/agent.py)는 표준 라이브러리만 사용합니다. `python examples/agent.py`를 실행하면 임시 포트로 열고 위치와 BUSY의 변화를 확인한 뒤 종료합니다. 실행 파일 경로를 첫 인수로 지정해도 됩니다.

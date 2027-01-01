@@ -1,0 +1,12 @@
+{
+  "preset": "rd77ms2",
+  "steps": [
+    {"op":"mode","value":"on"},
+    {"op":"expect","address":"G2400","values":[7616,65534]},
+    {"op":"expect","address":"X20","values":[1]},
+    {"op":"expect","address":"G2417","values":[8212]},
+    {"op":"mode","value":"off"},
+    {"op":"expect","address":"X20","values":[0]},
+    {"op":"expect","address":"G2417","values":[0]}
+  ]
+}

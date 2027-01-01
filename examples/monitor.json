@@ -1,0 +1,16 @@
+{
+  "preset": "q",
+  "steps": [
+    {"op":"set","values":{"D100":42,"M10":0}},
+    {"op":"expect","address":"D100","values":[42]},
+    {"op":"wait","ms":100},
+    {"op":"set","values":{"D100":43,"M10":1}},
+    {"op":"expect","address":"M10","values":[1]},
+    {"op":"fault","value":"EndCode"},
+    {"op":"expect","address":"D100","error":"end_code_0051"},
+    {"op":"fault","value":"Drop"},
+    {"op":"expect","address":"D100","error":"timeout","timeoutMs":300},
+    {"op":"fault","value":"None"},
+    {"op":"expect","address":"D100","values":[43]}
+  ]
+}

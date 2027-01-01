@@ -19,8 +19,9 @@ try
     if (args is [] or ["--help"] or ["help"] or ["-h"])
     {
         Emit(new {
-            name="vplc", version="0.2.0", protocol=1,
-            commands=new[] {"serve", "stdio", "inspect", "help"},
+            name="vplc", version=typeof(Session).Assembly.GetName().Version!.ToString(3), protocol=1,
+            commands=new[] {"serve", "stdio", "inspect", "run", "help"},
+            scenario="vplc run --file examples/monitor.json [--port 0]",
             presets=new[] {"q","iqr","qd77ms4","rd77ms2"},
             operations=new[] {"status","get","set","mode","demo","clear","fault","logs","stop"},
             examples=new[] {"vplc serve --preset qd77ms4 --port 0", "vplc inspect --preset rd77ms2 --address G2400 --count 2", "vplc stdio --preset q"},
@@ -28,6 +29,16 @@ try
             control="One JSON object per line on stdin and stdout. Send an op and optional id. See CLI.md."
         });
         return 0;
+    }
+    if (args[0] == "run")
+    {
+        try { return await Scenario.Run(args, Emit); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or ArgumentException or
+            FormatException or InvalidOperationException or OverflowException or IOException or UnauthorizedAccessException)
+        {
+            Emit(new { ok=false, error="invalid_scenario", message=ex.Message });
+            return 2;
+        }
     }
     var options = Options.Parse(args);
     await using var session = new Session(options);

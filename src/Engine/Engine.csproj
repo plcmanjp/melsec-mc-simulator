@@ -1,1 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><RootNamespace>McSimulator</RootNamespace></PropertyGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>McSimulator</RootNamespace></PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="vplc" /></ItemGroup>
+</Project>

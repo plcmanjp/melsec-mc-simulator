@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine/Engine.csproj" />
+    <InternalsVisibleTo Include="Checks" />
   </ItemGroup>
 </Project>

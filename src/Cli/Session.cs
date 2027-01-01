@@ -55,7 +55,10 @@ internal sealed class Session : IAsyncDisposable
         return new { address, values=words, int32=words.Length == 2 ? (int?)(words[0] | words[1] << 16) : null };
     }
 
-    public (object result, bool stop) Execute(JsonElement request)
+    public ushort[] Read(string address, int count) => plc.Inspect(address, count);
+    public VirtualPlc Server => plc;
+
+    public (object result, bool stop) Execute(JsonElement request, bool preflight=false)
     {
         string Text(string key) => request.GetProperty(key).GetString() ?? throw new FormatException(key);
         void Only(params string[] fields)
@@ -98,7 +101,7 @@ internal sealed class Session : IAsyncDisposable
                 Only("enabled");
                 plc.Memory.Demo = request.GetProperty("enabled").GetBoolean();
                 break;
-            case "fault" when running:
+            case "fault" when running || preflight:
                 Only("value","delayMs");
                 var fault = Options.Choice<Fault>(Text("value"));
                 if (request.TryGetProperty("delayMs",out var ms))

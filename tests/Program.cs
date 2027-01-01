@@ -120,6 +120,15 @@ Check(!servo.LampsOn && servo.ReadX(0x20,1)[0] == 0,"servo toggle off");
 clock.Seconds = 4;
 Check(servo.LampsOn && servo.ReadX(0x20,1)[0] == 1,"servo toggle on");
 
+foreach (var (frame, expected) in new[] {
+    ("","disconnect"), ("D000","bad_length"), ("D00000FFFF03000300000020","bad_bits"),
+    ("D00000FFFF03000300000011","bad_bits") })
+{
+    using var stream = new MemoryStream(Bytes(frame));
+    var result = await McSimulator.Cli.Probe.Receive(stream,true,1,default);
+    Check(result.Error == expected, $"probe {expected} {frame}");
+}
+
 sealed class TestClock : TimeProvider
 {
     public long Seconds { get; set; }

@@ -13,6 +13,8 @@ The portable ZIP includes `MelsecSimulator.exe` and `vplc.exe`. They share the p
 
 The first command returns -123456 in `result.int32` without opening a socket. The second emits a ready event with an assigned loopback TCP port. Send `{"op":"stop"}` on stdin to exit. From source use `dotnet run --project src/Cli --` followed by the same arguments.
 
+Run `vplc.exe run --file examples/monitor.json` to exercise value changes, injected errors and recovery. The command starts an isolated loopback TCP server, makes real MC reads, prints one JSON report and exits. See [scenario instructions](CLI.md) and [the servo example](examples/servo.json).
+
 ## Quick start
 
 1. Extract the complete portable archive and launch `MelsecSimulator.exe`. For a source build use .NET 10 on Windows and run `dotnet run --project src/Desktop`.
