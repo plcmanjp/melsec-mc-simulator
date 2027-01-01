@@ -2,9 +2,9 @@
 
 [한국어 사용 안내](README.ko.md)
 
-Try [the coil example](examples/logic.json) with `vplc run --file examples/logic.json` or select **조건 코일 예제** in the scenario editor. A `coil` binds an M or Y output to bit contacts (`!`, `&`, `|` in precedence order). An optional `block` overrides the condition and resets the on-delay. Only `scan` advances virtual milliseconds. Changing inputs with `set` reevaluates all coils immediately. Outputs cannot be used as inputs or set directly. Use `clear` to remove the bindings and reset memory.
+Develop and verify PLC clients on Windows x64 without connecting equipment. Test MC 3E and 4E (Binary and ASCII) and Modbus TCP against process-local virtual memory. The simulator has a Korean desktop interface. It does not forward requests to hardware, execute ladder programs or persist state automatically.
 
-A Windows x64 virtual PLC for MC 3E and 4E (Binary and ASCII) and Modbus TCP with a Korean desktop interface. Test client software without connecting equipment. A process-local memory map answers requests. There is no forwarding to hardware, ladder execution or automatic persistence.
+Try [the coil example](examples/logic.json) with `vplc run --file examples/logic.json` or select **조건 코일 예제** in the scenario editor. A `coil` binds an M or Y output to bit contacts (`!`, `&`, `|` in precedence order). An optional `block` overrides the condition and resets the on-delay. Only `scan` advances virtual milliseconds. Changing inputs with `set` reevaluates all coils immediately. Outputs cannot be used as inputs or set directly. Use `clear` to remove the bindings and reset memory.
 
 Download the [Windows x64 ZIP and checksum](https://github.com/plcmanjp/melsec-mc-simulator/releases/latest) and extract the full archive. The portable ZIP includes `MelsecSimulator.exe` and `vplc.exe`. They share the protocol engine and presets. Each process owns an independent session. Use [the CLI](CLI.md) for JSON Lines control from an agent or test harness.
 
