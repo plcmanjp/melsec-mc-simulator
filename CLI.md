@@ -60,7 +60,7 @@
 
 | 명령 | 용도 |
 |---|---|
-| status | 서버, 포트, 연결 수, MC 요청 수, 쓰기 시도 수, 오류 수, 램프 상태 확인 |
+| status | 서버, 포트, 연결 수, 요청 수, 쓰기 시도 수, 오류 수, 램프 상태 확인 |
 | get | address부터 count개 읽기. 기본 1개. G 주소는 `G800` 또는 JSON 문자열 `"U1\\G800"`으로 표기 |
 | mode | 서보 전용. value에 on, off, toggle 지정 |
 | set | 일반 전용. `{"op":"set","values":{"D100":42,"M1":1}}`처럼 로컬 가상 메모리에 일괄 기록. 워드는 0~65535, 비트는 0 또는 1 |
@@ -86,7 +86,7 @@
 
 서보는 `--servo-preset`으로도 선택할 수 있습니다. X는 16진수이며 두 모델 모두 일반 X 읽기는 0401/0001입니다. 서보 모드는 TCP 읽기 전용이며 `--mode toggle`은 2초마다 전환합니다. 고정 시험에는 `--mode on` 또는 `--mode off`를 사용하세요.
 
-기본 통신은 127.0.0.1의 TCP 5007입니다. 일반 모드에서는 `--demo`, `--transport tcp|udp|both`를 지원합니다. `--allow-writes`는 일반 모드에서만 TCP 클라이언트의 가상 쓰기를 허용합니다. 로컬 set은 이 옵션과 독립적입니다. UDP는 루프백 읽기 전용입니다.
+기본 통신은 127.0.0.1의 TCP 5007입니다. 일반 모드에서는 `--demo`, `--transport tcp|udp|both`를 지원합니다. `--allow-writes`는 일반 MC 모드와 Modbus TCP에서 클라이언트의 가상 쓰기를 허용합니다. 로컬 set은 이 옵션과 독립적입니다. UDP는 루프백 읽기 전용입니다.
 
 사설 LAN은 격리된 시험망에서만 사용하세요. `--bind`에 PC의 사설 IPv4, `--peer`에 허용할 다른 한 대의 사설 IPv4, `--port`에 1~65535를 지정합니다. LAN은 TCP만 지원합니다. 상대 IP 제한 외에 인증이나 암호화는 제공하지 않습니다.
 
@@ -97,7 +97,15 @@
 .\vplc.exe serve --protocol modbus-tcp --unit 1 --port 0
 ```
 
-옵션을 생략하면 기존 MC 동작을 유지합니다. Modbus는 로컬 TCP 읽기 전용이며 Unit ID는 1~247, 기본 1입니다. 잘못된 Unit ID, Protocol ID 또는 헤더 길이는 연결 종료로 처리합니다. MC 프리셋과 규칙 파일, UDP, LAN, 자동 데모 및 쓰기 허용을 함께 지정할 수 없습니다. ready의 protocol 1은 제어 형식 버전입니다. result.wireProtocol, unit과 port에서 서버 설정을 확인합니다.
+옵션을 생략하면 기존 MC 동작을 유지합니다. Modbus의 기본값은 루프백 TCP 읽기 전용이며 Unit ID는 1~247, 기본 1입니다. 잘못된 Unit ID, Protocol ID 또는 헤더 길이는 연결 종료로 처리합니다. MC 프리셋과 규칙 파일, UDP, 자동 데모을 함께 지정할 수 없습니다. ready의 protocol 1은 제어 형식 버전입니다. result의 wireProtocol, unit, bind, allowedPeer, port, writeEnabled에서 서버 설정을 확인합니다.
+
+```powershell
+vplc.exe serve --protocol modbus-tcp --allow-writes --port 0
+```
+
+`--allow-writes`를 추가하면 가상 코일에 FC05(FF00 또는 0000)와 FC15(1~1968점), 가상 홀딩 레지스터에 FC06과 FC16(1~123워드)을 허용합니다. FC15는 하위 비트부터 채우고 남는 비트는 0으로 설정합니다. FC16은 상위 바이트부터 전송합니다. 요청 전체가 유효할 때만 반영하고 phase를 한 번 올립니다. 미지원 기능과 비허용 쓰기는 예외 01, 주소 초과는 02, 잘못된 값과 길이는 03입니다. writeRequests는 거부된 쓰기 시도도 집계합니다.
+
+사설 LAN 시험은 위의 `--bind`, `--peer`, `--port` 조건을 따릅니다. LAN 접속과 쓰기 허용은 각각 선택합니다. `run` 시나리오는 루프백 읽기 전용으로 유지합니다.
 
 | 기능 | 주소 예 | 한 번에 읽을 수 있는 점수 |
 |---|---|---|

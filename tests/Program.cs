@@ -50,6 +50,29 @@ if (args is ["--serve", var series, var mode])
     return;
 }
 
+// Exercise the same binding policy as Start without listening on a LAN interface.
+{
+    var modbusLan = Options.Parse(["serve","--protocol","modbus-tcp","--bind","192.168.1.10",
+        "--peer","192.168.1.11","--port","1502"]).Server;
+    var binding = VirtualPlc.ResolveBinding(modbusLan);
+    Check(binding.Endpoint.ToString()=="192.168.1.10:1502" && binding.Peer.ToString()=="192.168.1.11"
+        && !modbusLan.AllowWrites && modbusLan.Modbus!=null && VirtualPlc.ResolveBinding(modbusLan with {AllowWrites=true}).Equals(binding),
+        "Modbus LAN peer and independent write permission");
+    foreach (var invalid in new[] {
+        modbusLan with { Address="0.0.0.0" }, modbusLan with { Address="127.0.0.1" }, modbusLan with { Address="::1" },
+        modbusLan with { Address="192.0.2.1" }, modbusLan with { AllowedPeer=null }, modbusLan with { AllowedPeer="8.8.8.8" },
+        modbusLan with { AllowedPeer=modbusLan.Address }, modbusLan with { Port=0 }, modbusLan with { Udp=true } })
+    {
+        try { VirtualPlc.ResolveBinding(invalid with {AllowWrites=true}); }
+        catch (ArgumentException) { continue; }
+        throw new Exception("Accepted invalid Modbus LAN binding");
+    }
+    Check(true,"Invalid Modbus LAN settings rejected");
+    var edited = new ModbusMemory();
+    Check(edited.TryEdit("holding:0",0,10) && !edited.TryEdit("holding:0",0,1) &&
+        edited.Read("holding:0")[0]==10 && edited.Phase==1,"Reject stale local Modbus edits");
+}
+
 var local = OperatorInput.Connection(false,"","","5007",true,true,false,false,new());
 Check(local.Address == "127.0.0.1" && !local.AllowWrites,"local profile");
 var lan = OperatorInput.Connection(true,"192.168.1.4","192.168.1.7","5007",true,false,true,false,new());

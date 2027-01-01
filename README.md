@@ -26,7 +26,9 @@ Open **시험 시나리오**, choose **Modbus 예제** and click **시나리오 
 .\vplc.exe serve --protocol modbus-tcp --unit 1 --port 0
 ```
 
-The second command starts a separate server. Read the port from the ready event and send `{"op":"set","values":{"holding:0":4660,"coil:10":1}}` on stdin. Connect a client to 127.0.0.1 and read holding register 0 with FC03. The returned word is 0x1234. Modbus sessions use zero-based addresses, Unit IDs 1 through 247 and loopback TCP only. Network writes are rejected. Send `{"op":"stop"}` to exit.
+The second command starts a separate server. Read the port from the ready event and send `{"op":"set","values":{"holding:0":4660,"coil:10":1}}` on stdin. Connect a client to 127.0.0.1 and read holding register 0 with FC03. The returned word is 0x1234. Modbus sessions use zero-based addresses, Unit IDs 1 through 247 and read-only loopback TCP by default. Send `{"op":"stop"}` to exit.
+
+To let a client update simulated coils and holding registers, enable **TCP 가상 메모리 쓰기 허용** before starting the server or add `--allow-writes` to `serve`. FC05, FC06, FC15 and FC16 affect only virtual memory. Changing the protocol or connection scope and stopping the GUI server clear the checkbox. For one client on an isolated private LAN, use a private local IPv4 with `--bind`, a different private IPv4 with `--peer` and a nonzero port. LAN access does not enable writes. There is no authentication or encryption.
 
 ## MC quick start
 

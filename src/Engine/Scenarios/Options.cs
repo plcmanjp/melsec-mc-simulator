@@ -30,7 +30,7 @@ internal sealed record Options(string Command, string Preset, ServerOptions Serv
         string wire=Take("--protocol") ?? "mc";
         if (wire is not ("mc" or "modbus-tcp")) throw new FormatException("Unknown protocol");
         bool modbus=wire=="modbus-tcp";
-        if (modbus && flags.Keys.Any(k=>k is "--preset" or "--allow-writes" or "--demo" or "--rules" or "--peer"))
+        if (modbus && flags.Keys.Any(k=>k is "--preset" or "--demo" or "--rules"))
             throw new ArgumentException("Incompatible MC option");
         byte unit=modbus ? (byte)Number(Take("--unit") ?? "1",1,247) : (byte)1;
         string preset = (Take("--preset") ?? "q").ToLowerInvariant();
@@ -49,7 +49,7 @@ internal sealed record Options(string Command, string Preset, ServerOptions Serv
             writes, peer, preset is "iqr" or "iqr-compat" or "rd77ms2", Servo: servo) { QCompatible = preset == "iqr-compat" };
         if (modbus)
         {
-            if (host!="127.0.0.1" || transport!="tcp") throw new ArgumentException("Modbus requires loopback TCP");
+            if (transport!="tcp") throw new ArgumentException("Modbus requires TCP");
             server=server with { Modbus=new(), Unit=unit };
             preset=wire;
         }

@@ -63,7 +63,7 @@ public partial class MainWindow : Window
         }
 
         WriteBox.IsChecked = false;
-        var lan = !IsModbus && ScopeBox.SelectedIndex == 1;
+        var lan = ScopeBox.SelectedIndex == 1;
         BindAddressBox.IsEnabled = lan;
         PeerAddressBox.IsEnabled = lan;
         BindAddressBox.Text = lan ? "" : "127.0.0.1";
@@ -78,7 +78,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        WriteBox.IsEnabled = !IsModbus && servo is null && TcpBox.IsChecked == true;
+        WriteBox.IsEnabled = (IsModbus || servo is null) && TcpBox.IsChecked == true;
         if (!WriteBox.IsEnabled)
         {
             WriteBox.IsChecked = false;
@@ -99,10 +99,10 @@ public partial class MainWindow : Window
             var station = modbus ? null : servo;
             var series = (SeriesBox.SelectedItem as ComboBoxItem)?.Tag as string;
             var options = OperatorInput.Connection(
-                !modbus && ScopeBox.SelectedIndex == 1, BindAddressBox.Text, PeerAddressBox.Text, PortBox.Text.Trim(),
+                ScopeBox.SelectedIndex == 1, BindAddressBox.Text, PeerAddressBox.Text, PortBox.Text.Trim(),
                 modbus || station is not null || TcpBox.IsChecked == true,
                 !modbus && station is null && UdpBox.IsChecked == true,
-                !modbus && station is null && WriteBox.IsChecked == true,
+                station is null && WriteBox.IsChecked == true,
                 !modbus && (series is "iqr" or "iqr-compat"), memory) with { QCompatible = !modbus && series == "iqr-compat" };
             if (modbus)
             {
@@ -384,7 +384,11 @@ public partial class MainWindow : Window
 
     private void Refresh(object? sender, EventArgs e)
     {
-        if (!IsModbus && servo is null)
+        if (IsModbus)
+        {
+            RefreshModbus();
+        }
+        else if (servo is null)
         {
             RunScenario();
             foreach (var row in rows)
@@ -392,7 +396,7 @@ public partial class MainWindow : Window
                 row.Value = memory.Get(row.Address);
             }
         }
-        else if (!IsModbus)
+        else
         {
             RefreshServoLamps();
         }

@@ -73,29 +73,37 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         throw new ArgumentException("LAN에서는 로컬 주소와 허용할 상대의 사설 IPv4를 각각 지정하세요.");
     }
 
+    internal static (IPEndPoint Endpoint, IPAddress Peer) ResolveBinding(ServerOptions options)
+    {
+        if (options.Modbus!=null && (options.Unit is 0 or >247 || options.Servo!=null || options.IqR ||
+            !options.Tcp || options.Udp || options.Rules!=null))
+            throw new ArgumentException("Modbus TCP의 Unit ID와 서버 설정을 확인하세요.");
+        if (options.QCompatible && (!options.IqR || options.Servo != null))
+            throw new ArgumentException("Q 호환 모드는 일반 iQ-R에서만 사용할 수 있습니다.");
+        if (options.Servo is { } servo && (options.AllowWrites || options.Udp || !options.Tcp ||
+            options.IqR != (servo.Preset == ServoPreset.RD77MS2)))
+            throw new ArgumentException("서보 프리셋은 해당 기종의 TCP 읽기 전용입니다.");
+        if (!options.Tcp && !options.Udp || options.Port is < 0 or > 65535 ||
+            options.Port == 0 && options.Address != "127.0.0.1")
+            throw new ArgumentException("포트와 전송 방식을 확인하세요.");
+        var local = options.Address == "127.0.0.1";
+        if (!local && options.Udp || options.AllowWrites && !options.Tcp)
+            throw new ArgumentException("LAN 또는 쓰기에는 TCP가 필요합니다.");
+        var endpoint = new IPEndPoint(local ? IPAddress.Loopback : PrivateIp(options.Address), options.Port);
+        if (local && options.AllowedPeer!=null) throw new ArgumentException("허용 상대는 LAN에서만 지정하세요.");
+        var peer = local ? IPAddress.Loopback : PrivateIp(options.AllowedPeer);
+        if (!local && endpoint.Address.Equals(peer)) throw new ArgumentException("허용 상대는 다른 주소를 사용하세요.");
+        return (endpoint, peer);
+    }
+
     public void Start()
     {
         lock (lifecycle)
         {
             if (running != null || stopped != null) throw new InvalidOperationException("새 서버를 생성하세요.");
-            if (options.Modbus!=null && (options.Unit is 0 or >247 || options.Address!="127.0.0.1" ||
-                options.AllowedPeer!=null || options.Servo!=null || options.IqR || options.AllowWrites ||
-                !options.Tcp || options.Udp || options.Rules!=null))
-                throw new ArgumentException("Modbus TCP는 이 PC에서 읽기 전용으로 사용하세요.");
-            if (options.QCompatible && (!options.IqR || options.Servo != null))
-                throw new ArgumentException("Q 호환 모드는 일반 iQ-R에서만 사용할 수 있습니다.");
-            if (options.Servo is { } servo && (options.AllowWrites || options.Udp || !options.Tcp ||
-                options.IqR != (servo.Preset == ServoPreset.RD77MS2)))
-                throw new ArgumentException("서보 프리셋은 해당 기종의 TCP 읽기 전용입니다.");
-            if (!options.Tcp && !options.Udp || options.Port is < 0 or > 65535 ||
-                options.Port == 0 && options.Address != "127.0.0.1")
-                throw new ArgumentException("포트와 전송 방식을 확인하세요.");
-            var local = options.Address == "127.0.0.1";
-            if (!local && options.Udp || options.AllowWrites && !options.Tcp)
-                throw new ArgumentException("LAN 또는 쓰기에는 TCP가 필요합니다.");
-            var endpoint = new IPEndPoint(local ? IPAddress.Loopback : PrivateIp(options.Address), options.Port);
-            peer = local ? IPAddress.Loopback : PrivateIp(options.AllowedPeer);
-            if (!local && endpoint.Address.Equals(peer)) throw new ArgumentException("허용 상대는 다른 주소를 사용하세요.");
+            var binding = ResolveBinding(options);
+            var endpoint = binding.Endpoint;
+            peer = binding.Peer;
             try
             {
                 if (options.Tcp)
@@ -249,8 +257,8 @@ public sealed class VirtualPlc(ServerOptions options) : IAsyncDisposable
         {
             byte fc=request[7];
             if (fc is 5 or 6 or 15 or 16 or 21 or 22 or 23) Interlocked.Increment(ref writeRequests);
-            var reply=modbus.Reply(request);
-            if (reply.reason!="read") Interlocked.Increment(ref errors);
+            var reply=modbus.Reply(request,options.AllowWrites);
+            if (reply.reason is not ("read" or "write")) Interlocked.Increment(ref errors);
             return new(reply.response,Fault.None,0,reply.reason,reply.phase,start,$"Modbus FC{fc:D2} {reply.reason}");
         }
         var command = BinaryPrimitives.ReadUInt16LittleEndian(request.AsSpan(11));

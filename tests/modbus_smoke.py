@@ -38,7 +38,7 @@ def read(sock, fc, start=0, count=1):
 
 def run(exe):
     args = ["serve", "--protocol", "modbus-tcp", "--port", "0"]
-    for extra in [["--unit","0"],["--unit","248"],["--allow-writes"],["--transport","both"],
+    for extra in [["--unit","0"],["--unit","248"],["--peer","10.0.0.2"],["--bind","10.0.0.1","--allow-writes"],["--transport","both"],
                   ["--preset","q"],["--demo"],["--rules","unused"],["--bind","192.0.2.2"]]:
         result = subprocess.run([*exe,*args,*extra],input=b"",capture_output=True,timeout=5)
         assert result.returncode == 2 and not json.loads(result.stdout)["ok"], extra
@@ -104,6 +104,48 @@ def run(exe):
         assert {e["phase"] for e in log["entries"]} == {1,2,3,4}
         assert call(p,"stop")["writeRequests"] == 7
     print("PASS FC01-04, bounds, write denial, MBAP, phase, two clients and recovery")
+
+    with launch(exe, *args, "--unit", "17", "--allow-writes", expected=0) as (p, state):
+        assert state["writeEnabled"] and state["bind"] == "127.0.0.1" and state["allowedPeer"] is None
+        with socket.create_connection(("127.0.0.1", state["port"]), timeout=4) as a:
+            def send(pdu):
+                a.sendall(struct.pack(">HHHB",0x1234,0,len(pdu)+1,17)+pdu)
+                return receive(a)
+
+            for index, text in enumerate(("05FFFFFF00", "05FFFF0000", "06FFFFABCD",
+                                         "0F00030009028101", "1000100002041234FFFF"), 1):
+                data = bytes.fromhex(text)
+                assert send(data) == data[:5]
+                assert call(p,"status")["phase"] == index
+                if index <= 2:
+                    assert read(a,1,65535) == bytes([1,1,2-index])
+            assert read(a,3,65535) == bytes.fromhex("0302ABCD")
+            assert read(a,1,3,9) == bytes.fromhex("01028101")
+            assert read(a,3,16,2) == bytes.fromhex("03041234FFFF")
+            assert read(a,2,3,9) == bytes.fromhex("02020000")
+            assert read(a,4,16,2) == bytes.fromhex("040400000000")
+            for fc, quantity in [(15,1968),(16,123)]:
+                data = struct.pack(">BHHB",fc,100,quantity,246) + bytes([0xA5])*246
+                assert send(data) == data[:5]
+                assert read(a,1 if fc==15 else 3,100,quantity)[1:] == data[5:]
+            before = call(p,"status")
+            assert before["errors"] == 0 and before["phase"] == before["writeRequests"] == 7
+            bad = [(3,"05"),(3,"0500030001"),(3,"06FFFF123401"),(3,"1000100002040000"),
+                   (3,"0F0003000101FE"),(3,"0F00030009010001"),(3,"100010000000"),
+                   (3,"0F000307B100"),(3,"100010007C00"),(2,"10FFFF000204DEADBEEF"),
+                   (2,"0FFFFF00020103"),(1,"1600100000FFFF"),(1,"170010000100100001020000")]
+            for code, text in bad:
+                data = bytes.fromhex(text)
+                assert send(data) == bytes((data[0]|128,code)), text
+            assert read(a,3,65535) == bytes.fromhex("0302ABCD")
+            assert read(a,1,65535) == bytes.fromhex("010100")
+            assert read(a,1,3,9) == bytes.fromhex("01028101")
+            assert read(a,3,16,2) == bytes.fromhex("03041234FFFF")
+            after = call(p,"status")
+            assert after["phase"] == 7 and after["errors"] == len(bad)
+            assert after["writeRequests"] == 7 + len(bad)
+        call(p,"stop")
+    print("PASS opt-in FC05/06/15/16 echo, readback, limits and atomic rejection")
 
     case = Path(__file__).resolve().parents[1] / "examples/modbus.json"
     result = subprocess.run([*exe,"run","--file",str(case)],capture_output=True,check=True,timeout=10)

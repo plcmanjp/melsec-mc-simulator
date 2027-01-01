@@ -61,13 +61,26 @@ internal sealed class ModbusMemory
         }
     }
 
+    internal bool TryEdit(string address, ushort expected, ushort value)
+    {
+        var (fc,index)=Parse(address);
+        if (fc<=2 && value>1) throw new ArgumentOutOfRangeException(nameof(value));
+        lock (data)
+        {
+            if (data[fc-1][index]!=expected) return false;
+            data[fc-1][index]=value;
+            phase++;
+            return true;
+        }
+    }
+
     internal void Clear()
     {
         lock (data) { foreach (var area in data) Array.Clear(area); phase++; }
     }
 
     // Header framing, protocol identifier and Unit ID are checked by the TCP listener.
-    internal (byte[] response,long phase,string reason) Reply(byte[] request)
+    internal (byte[] response,long phase,string reason) Reply(byte[] request, bool allowWrites = false)
     {
         byte fc=request[7];
         byte[] Frame(int bytes)
@@ -89,6 +102,35 @@ internal sealed class ModbusMemory
         }
         lock (data)
         {
+            if (allowWrites && fc is 5 or 6 or 15 or 16)
+            {
+                if (request.Length<12) return Fail(3,"length");
+                int address=BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(8));
+                ushort field=BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(10));
+                bool coils=fc is 5 or 15;
+                var target=data[coils ? 0 : 2];
+                if (fc is 5 or 6)
+                {
+                    if (request.Length!=12) return Fail(3,"length");
+                    if (coils && field is not (0 or 0xff00)) return Fail(3,"value");
+                    target[address]=coils ? (ushort)(field>>15) : field;
+                }
+                else
+                {
+                    if (field<1 || field>(coils ? 1968 : 123)) return Fail(3,"quantity");
+                    int bytes=coils ? (field+7)/8 : field*2;
+                    if (request.Length!=13+bytes || request[12]!=bytes) return Fail(3,"length");
+                    if (coils && field%8!=0 && (request[^1]>>(field%8))!=0) return Fail(3,"padding");
+                    if (address+field>65536) return Fail(2,"address");
+                    // Validate the entire PDU before changing any point.
+                    for (int i=0;i<field;i++)
+                        target[address+i]=coils ? (ushort)((request[13+i/8]>>(i%8))&1)
+                            : BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(13+i*2));
+                }
+                var ack=request[..12];
+                BinaryPrimitives.WriteUInt16BigEndian(ack.AsSpan(4),6);
+                return (ack,++phase,"write");
+            }
             if (fc is <1 or >4) return Fail(1,"unsupported");
             if (request.Length!=12) return Fail(3,"length");
             int start=BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(8));

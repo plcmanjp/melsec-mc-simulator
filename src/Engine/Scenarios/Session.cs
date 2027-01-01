@@ -42,6 +42,7 @@ internal sealed class Session : IAsyncDisposable
     public object Status() => new
     {
         preset=options.Preset, running, bind=running ? options.Server.Address : null,
+        allowedPeer=running ? options.Server.AllowedPeer : null,
         port=plc.BoundPort, tcp=running && options.Server.Tcp, udp=running && options.Server.Udp,
         writeEnabled=running && options.Server.AllowWrites, writeRequests=plc.WriteRequests,
         clients=plc.Clients, requests=plc.Requests, errors=plc.Errors,

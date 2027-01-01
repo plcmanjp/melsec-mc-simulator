@@ -60,7 +60,7 @@ public partial class MainWindow
 
         TcpBox.IsEnabled = !tcpOnly;
         UdpBox.IsEnabled = !tcpOnly;
-        WriteBox.IsEnabled = !IsModbus && servo is null && TcpBox.IsChecked == true;
+        WriteBox.IsEnabled = (IsModbus || servo is null) && TcpBox.IsChecked == true;
     }
 
     private void ConfigureServoTab(ServoStation station)

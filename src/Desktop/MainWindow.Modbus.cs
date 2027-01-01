@@ -22,15 +22,14 @@ public partial class MainWindow
         if (modbus)
         {
             StopScenario();
-            ScopeBox.SelectedIndex = 0;
-            WriteBox.IsChecked = false;
         }
 
-        ScopeBox.IsEnabled = !modbus;
+        ScopeBox.SelectedIndex = 0;
+        WriteBox.IsChecked = false;
         SeriesLabel.Visibility = SeriesBox.Visibility = Show(!modbus);
         ModbusUnitLabel.Visibility = ModbusUnitBox.Visibility = Show(modbus);
         ConnectionHint.Text = modbus
-            ? "이 PC의 127.0.0.1에서 TCP 읽기만 받습니다. 이 화면에서 가상값을 편집할 수 있습니다."
+            ? "기본은 이 PC에서 읽기 전용입니다. 사설 LAN은 인증이 없으므로 격리된 시험망에서만 사용하세요."
             : McConnectionHint;
         RefreshProfileTabs();
         UpdateTransportAvailability();
@@ -90,6 +89,7 @@ public partial class MainWindow
                 throw new FormatException("마지막 주소가 65535를 초과합니다.");
             }
 
+            displayedPhase = modbusMemory.Phase;
             var values = modbusMemory.Read(key, count);
             ModbusGrid.ItemsSource = values.Select((value, index) => new MemoryRow($"{region}:{first + index}", value)).ToArray();
             ModbusGrid.SelectedIndex = 0;
@@ -101,11 +101,39 @@ public partial class MainWindow
         }
     }
 
+    private long displayedPhase;
+    private ushort editBaseline;
+
+    private void ShowModbusValue(ushort value)
+    {
+        editBaseline = value;
+        ModbusValueBox.Text = value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private void RefreshModbus()
+    {
+        if (ModbusGrid.ItemsSource is not MemoryRow[] rows || rows.Length == 0)
+            return;
+        var phase = modbusMemory.Phase;
+        if (phase == displayedPhase)
+            return;
+
+        // Update the source array in address order, independent of view sorting and pending edits.
+        var values = modbusMemory.Read(rows[0].Address, rows.Length);
+        for (var i = 0; i < rows.Length; i++)
+            rows[i].Value = values[i];
+        if (ModbusGrid.SelectedItem is MemoryRow selected && selected.Value != editBaseline &&
+            ModbusValueBox.Text == editBaseline.ToString(CultureInfo.InvariantCulture))
+            ShowModbusValue(selected.Value);
+        displayedPhase = phase;
+    }
+
     private void SelectModbusRow(object sender, SelectionChangedEventArgs e)
     {
         var row = ModbusGrid.SelectedItem as MemoryRow;
         ModbusEditAddress.Text = row?.Address ?? "";
-        ModbusValueBox.Text = row?.Value.ToString(CultureInfo.InvariantCulture) ?? "";
+        if (row is null) ModbusValueBox.Clear();
+        else ShowModbusValue(row.Value);
         ModbusWriteButton.IsEnabled = row is not null;
     }
 
@@ -120,7 +148,12 @@ public partial class MainWindow
         {
             var maximum = ModbusMemory.IsBit(row.Address) ? 1 : 65535;
             var value = (ushort)ModbusNumber(ModbusValueBox.Text, 0, maximum, "값");
-            modbusMemory.SetMany(new Dictionary<string, ushort> { [row.Address] = value });
+            if (!modbusMemory.TryEdit(row.Address, editBaseline, value))
+            {
+                SetNotice("편집 중에 값이 바뀌어 적용하지 않았습니다. 다시 조회하고 입력하세요.");
+                return;
+            }
+            ShowModbusValue(value);
             row.Value = value;
             localMemoryChanged = true;
             SetNotice($"{row.Address} 로컬 값 적용 완료. 값 {value}");

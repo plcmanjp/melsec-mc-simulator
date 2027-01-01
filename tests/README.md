@@ -10,4 +10,4 @@ Pass the explicit DLL paths if using custom artifact directories. These tests us
 
 For read rules, supply a new scratch directory outside the checkout and the executable path. Run `python -B tests/rules_smoke.py <new-directory> <path-to-vplc.exe>`. The test uses loopback connections only.
 
-Run `python -B tests/modbus_smoke.py <path-to-vplc.exe>` to exercise Modbus TCP headers, read limits, write rejection, isolation, exceptions and recovery.
+Run `python -B tests/modbus_smoke.py <path-to-vplc.exe>` to exercise Modbus TCP headers, read limits, default write rejection, opt-in FC05/06/15/16 readback, malformed write atomicity, isolation, exceptions and recovery.
