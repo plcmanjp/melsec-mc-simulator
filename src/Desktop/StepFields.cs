@@ -6,11 +6,12 @@ using System.Text.Json.Nodes;
 namespace McSimulator.Desktop;
 
 // A row remains one atomic operation even when it sets several devices.
-internal sealed record StepFields(string Kind, string Address="", string Value="", string Milliseconds="")
+internal sealed record StepFields(string Kind, string Address="", string Value="", string Milliseconds="", string Block="")
 {
     internal static readonly Dictionary<string,string> Labels = new()
     {
         ["set"]="값 설정", ["expect"]="값 비교", ["error"]="오류 비교", ["wait"]="대기",
+        ["coil"]="조건 코일", ["scan"]="가상 시간 진행",
         ["fault"]="장애 모의", ["mode"]="램프 전환", ["demo"]="데모 설정", ["clear"]="메모리 초기화", ["failCoil"]="FC01 실패 설정"
     };
 
@@ -40,7 +41,8 @@ internal sealed record StepFields(string Kind, string Address="", string Value="
             case "mode": return new(op,"",Get("value").ToLowerInvariant());
             case "fault": return new(op,"",Enum.Parse<Fault>(Get("value"),true).ToString(),Get("delayMs"));
             case "demo": return new(op,"",item["enabled"]!.GetValue<bool>() ? "true" : "false");
-            case "wait": return new(op,"","",Get("ms"));
+            case "coil": return new(op,Get("address"),Get("when"),Get("delayMs"),Get("block"));
+            case "wait" or "scan": return new(op,"","",Get("ms"));
             case "failCoil": return new(op,Get("address"));
             case "clear": return new(op);
             default: throw new FormatException("지원하지 않는 단계입니다.");
@@ -89,7 +91,13 @@ internal sealed record StepFields(string Kind, string Address="", string Value="
                 if (Kind=="fault" && Value=="Delay" && Milliseconds.Length>0)
                     item["delayMs"]=Number(Milliseconds);
                 break;
-            case "wait": item["ms"]=Number(Milliseconds); break;
+            case "coil":
+                item["address"]=Address.Trim();
+                item["when"]=Value.Trim();
+                if (!string.IsNullOrWhiteSpace(Block)) item["block"]=Block.Trim();
+                if (Milliseconds.Length>0) item["delayMs"]=Number(Milliseconds);
+                break;
+            case "wait" or "scan": item["ms"]=Number(Milliseconds); break;
             case "demo": item["enabled"]=bool.Parse(Value); break;
             case "failCoil":
                 var coil = string.IsNullOrWhiteSpace(Address) ? "" : ModbusMemory.Normalize(Address);

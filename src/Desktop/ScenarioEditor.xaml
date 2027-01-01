@@ -16,6 +16,7 @@
         <Button Content="모니터 예제" Tag="monitor" Click="Example" Margin="0,2,5,2" />
         <Button Content="서보 예제" Tag="servo" Click="Example" Margin="0,2,5,2" />
         <Button Content="통신 진단 예제" Tag="diagnostics" Click="Example" Margin="0,2,5,2" />
+        <Button Content="조건 코일 예제" Tag="logic" Click="Example" Margin="0,2,5,2" />
         <Button Content="Modbus 예제" Tag="modbus" Click="Example" Margin="0,2,5,2" />
         <Button Content="파일 열기" Click="Open" Margin="0,2,5,2" />
         <Button Content="다른 이름으로 저장" Click="Save" Margin="0,2,0,2" />
@@ -89,6 +90,10 @@
                 <TextBox x:Name="StepValue" />
                 <ComboBox x:Name="Choice" DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="조건"
                           SelectionChanged="ChoiceChanged"/>
+              </StackPanel>
+              <StackPanel x:Name="BlockPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                <Label Content="차단 조건 (선택)" Target="{Binding ElementName=StepBlock}"/>
+                <TextBox x:Name="StepBlock" />
               </StackPanel>
               <StackPanel x:Name="TimePanel" Margin="0,6,0,0">
                 <Label x:Name="TimeLabel" Target="{Binding ElementName=StepTime}" />

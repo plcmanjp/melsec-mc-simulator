@@ -36,6 +36,33 @@ MC 서버는 3E와 4E의 Binary 및 ASCII를 자동으로 구별합니다. 4E �
 
 `vplc.exe run --file examples/module.json`은 모듈별 메모리 분리를 확인합니다.
 
+## 조건 코일
+
+시험 시나리오에서 [logic.json](examples/logic.json)을 열거나 다음 명령으로 실행합니다.
+
+```powershell
+.\vplc.exe run --file examples/logic.json
+```
+
+`stdio` 또는 읽기 전용 루프백 MC 서버에서도 아래 JSON을 한 줄씩 입력할 수 있습니다.
+
+```jsonl
+{"op":"coil","address":"M10","when":"X0 & !X1 | X3","block":"X2","delayMs":500}
+{"op":"set","values":{"X0":1}}
+{"op":"scan","ms":499}
+{"op":"get","address":"M10"}
+{"op":"scan","ms":1}
+{"op":"get","address":"M10"}
+{"op":"set","values":{"X2":1}}
+{"op":"get","address":"M10"}
+```
+
+위 세 번의 읽기 결과는 차례대로 0, 1, 0입니다. `when`에는 비트 주소와 반전 `!`, 논리곱 `&`, 논리합 `|`을 씁니다. 이 순서로 계산하며 괄호는 지원하지 않습니다. 식 하나는 최대 256자입니다. 예제에서는 X0이 켜지고 X1이 꺼지거나, X3이 켜지면 조건이 성립합니다. 선택 항목 `block`이 참이면 모든 분기를 차단합니다.
+
+- 등록과 `set` 즉시 조건을 계산합니다. `delayMs`는 0~60000ms이며 생략하면 즉시 켜집니다. `scan`으로 1~60000ms씩 진행합니다. 조건이 끊기거나 차단되면 출력과 누적 시간이 즉시 0이 됩니다. 실제 대기나 통신 지연은 가상 시간에 포함되지 않습니다.
+- 세션당 독립적인 M 또는 Y 출력 64개까지 등록합니다. 입력과 출력은 서로 다른 주소를 사용합니다. 같은 출력의 재등록과 직접 설정을 거부합니다. `clear`는 메모리, 코일과 타이머를 모두 초기화합니다.
+- `q`, `iqr`, `iqr-compat` 일반 메모리에서 사용합니다. 데모, 읽기 규칙 파일, 가상 쓰기 허용, 사설 LAN과 함께 사용할 수 없습니다. 시나리오에서는 `get` 대신 `expect`로 확인합니다.
+
 ## JSON 시나리오
 
 ```powershell

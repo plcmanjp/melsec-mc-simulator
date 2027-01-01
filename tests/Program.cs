@@ -191,6 +191,8 @@ foreach (var sample in new[] {
     """{"op":"expect","address":"SD12","values":[12,0],"timeoutMs":500}""",
     """{"op":"expect","address":"M5","error":"timeout","timeoutMs":150}""",
     """{"op":"wait","ms":50}""", """{"op":"clear"}""",
+    """{"op":"coil","address":"M10","when":"X0 & !X1 | X3","block":"X2","delayMs":500}""",
+    """{"op":"scan","ms":1}""",
     """{"op":"demo","enabled":false}""", """{"op":"mode","value":"on"}""",
     """{"op":"fault","value":"Delay","delayMs":200}""" })
 {

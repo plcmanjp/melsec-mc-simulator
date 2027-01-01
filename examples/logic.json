@@ -1,0 +1,23 @@
+{
+  "preset": "q",
+  "steps": [
+    {"op":"coil","address":"M10","when":"X0 & !X1 | X3","block":"X2","delayMs":500},
+    {"op":"set","values":{"X0":1}},
+    {"op":"scan","ms":499},
+    {"op":"expect","address":"M10","values":[0]},
+    {"op":"scan","ms":1},
+    {"op":"expect","address":"M10","values":[1]},
+    {"op":"set","values":{"X2":1}},
+    {"op":"expect","address":"M10","values":[0]},
+    {"op":"scan","ms":500},
+    {"op":"set","values":{"X2":0}},
+    {"op":"scan","ms":499},
+    {"op":"expect","address":"M10","values":[0]},
+    {"op":"set","values":{"X1":1}},
+    {"op":"scan","ms":1},
+    {"op":"expect","address":"M10","values":[0]},
+    {"op":"set","values":{"X3":1}},
+    {"op":"scan","ms":500},
+    {"op":"expect","address":"M10","values":[1]}
+  ]
+}

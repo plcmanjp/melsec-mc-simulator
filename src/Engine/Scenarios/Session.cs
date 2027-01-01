@@ -6,6 +6,9 @@ internal sealed class Session : IAsyncDisposable
 {
     private readonly Options options;
     private readonly VirtualPlc plc;
+    private readonly CoilLogic logic;
+    private bool CanSimulate => Modbus == null && Station == null && options.Server.Rules == null
+        && !options.Server.AllowWrites && options.Server.Address == "127.0.0.1" && !plc.Memory.Demo;
     private readonly Queue<string> history = new();
     private bool running;
     private ModbusMemory? Modbus => options.Server.Modbus;
@@ -15,6 +18,7 @@ internal sealed class Session : IAsyncDisposable
     {
         this.options = options;
         plc = new VirtualPlc(options.Server);
+        logic = new(plc);
         if (options.Demo) plc.Memory.Demo = true;
         plc.Log += message =>
         {
@@ -86,6 +90,16 @@ internal sealed class Session : IAsyncDisposable
                 Only("value");
                 Station.Mode = Options.Choice<LampMode>(Text("value"));
                 break;
+            case "coil" when CanSimulate:
+                Only("address","when","block","delayMs");
+                logic.Define(Text("address"), Text("when"),
+                    request.TryGetProperty("block",out _) ? Text("block") : null,
+                    request.TryGetProperty("delayMs",out var preset) ? preset.GetInt32() : 0);
+                break;
+            case "scan" when CanSimulate:
+                Only("ms");
+                logic.Scan(request.GetProperty("ms").GetInt32());
+                break;
             case "set" when Station == null:
                 Only("values");
                 Dictionary<string,ushort> values = [];
@@ -102,13 +116,14 @@ internal sealed class Session : IAsyncDisposable
                 }
                 lock (plc.Trace.Sync)
                 {
-                    plc.Memory.SetMany(values);
+                    logic.Apply(values);
                     if (options.Server.Rules!=null) plc.Trace.Advance();
                 }
                 return (options.Server.Rules==null ? (object)new { updated=values.Count } : new { updated=values.Count,phase=plc.Trace.Phase },false);
             case "clear" when Station == null && options.Server.Rules==null:
                 Only();
-                if (Modbus!=null) Modbus.Clear(); else plc.Memory.Clear();
+                if (Modbus!=null) Modbus.Clear();
+                else { logic.Clear(); plc.Memory.Clear(); }
                 break;
             case "failCoil" when Modbus!=null:
                 Only("address");
@@ -121,7 +136,7 @@ internal sealed class Session : IAsyncDisposable
                     Modbus.FailCoil=key.Index;
                 }
                 break;
-            case "demo" when Modbus==null && Station == null && options.Server.Rules==null:
+            case "demo" when Modbus==null && Station == null && options.Server.Rules==null && !logic.Active:
                 Only("enabled");
                 plc.Memory.Demo = request.GetProperty("enabled").GetBoolean();
                 break;

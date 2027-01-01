@@ -43,6 +43,7 @@ public partial class ScenarioEditor
             {
                 var f = StepFields.Decode(step!.AsObject());
                 string value = f.Kind=="failCoil" && f.Address.Length==0 ? "해제" : f.Value;
+                if (f.Block.Length>0) value += $" (차단 {f.Block})";
                 return new { Step=i+1, Action=StepFields.Labels[f.Kind], f.Address, Value=value, f.Milliseconds, Detail=$"{f.Address}   {value}" };
             }).ToList();
             NoSteps.Visibility = Items.Count==0 ? Visibility.Visible : Visibility.Collapsed;
@@ -129,11 +130,12 @@ public partial class ScenarioEditor
         StepTitle.Text = $"{editIndex+1}단계 {(add ? "추가" : "수정")}";
         Operation.ItemsSource = StepFields.Labels.Where(p=>ModbusPreset
             ? p.Key is "set" or "expect" or "error" or "wait" or "clear" or "failCoil"
-            : servo ? p.Key is not ("set" or "clear" or "demo" or "failCoil")
+            : servo ? p.Key is not ("set" or "clear" or "demo" or "failCoil" or "coil" or "scan")
             : p.Key is not ("mode" or "failCoil")).ToList();
         Operation.SelectedValue = row.Kind;
         StepAddress.Text = row.Address;
         StepValue.Text = row.Value;
+        StepBlock.Text = row.Block;
         if (Choice.Visibility==Visibility.Visible) Choice.SelectedValue=row.Value;
         StepTime.Text = row.Milliseconds;
         StepPanel.ScrollToHome();
@@ -165,8 +167,9 @@ public partial class ScenarioEditor
             "demo" => new Dictionary<string,string> { ["true"]="사용",["false"]="해제" },
             _ => null
         };
-        AddressPanel.Visibility = Kind is "set" or "expect" or "error" or "failCoil" ? Visibility.Visible : Visibility.Collapsed;
-        ValuePanel.Visibility = Kind is "wait" or "clear" or "failCoil" ? Visibility.Collapsed : Visibility.Visible;
+        AddressPanel.Visibility = Kind is "set" or "expect" or "error" or "failCoil" or "coil" ? Visibility.Visible : Visibility.Collapsed;
+        BlockPanel.Visibility = Kind=="coil" ? Visibility.Visible : Visibility.Collapsed;
+        ValuePanel.Visibility = Kind is "wait" or "scan" or "clear" or "failCoil" ? Visibility.Collapsed : Visibility.Visible;
         StepValue.Visibility = choices==null ? Visibility.Visible : Visibility.Collapsed;
         Choice.Visibility = choices==null ? Visibility.Collapsed : Visibility.Visible;
         ValueLabel.Content = Kind=="expect" ? "기대값" : Kind=="set" ? "설정값" : "조건";
@@ -177,7 +180,7 @@ public partial class ScenarioEditor
             if (choices!=null) Choice.SelectedValue=cached.Choice;
             StepTime.Text=cached.Time;
         }
-        else StepTime.Text=Kind=="wait" ? "500" : "";
+        else StepTime.Text=Kind is "wait" or "scan" ? "500" : "";
         StepHint.Text=Kind switch
         {
             "set" when ModbusPreset => "주소와 값은 같은 순서로 쉼표로 나눕니다. 예를 들어 coil:10, holding:0에 1, 42를 입력합니다.",
@@ -186,7 +189,9 @@ public partial class ScenarioEditor
             "expect" => "시작 주소부터 연속된 기대값을 쉼표로 나눕니다. 비트는 0 또는 1을 입력하세요.",
             "error" => "한 점을 읽어 지정한 오류를 확인합니다. 응답 제한은 50~30000ms입니다.",
             "fault" => "정상 응답을 다시 지정할 때까지 이후 읽기에 적용합니다.",
-            "clear" => "이 시험에서 직접 설정한 메모리 값을 지웁니다.",
+            "clear" => "이 시험의 메모리 값과 조건 코일, 타이머를 지웁니다.",
+            "coil" => "출력 M10, 조건 X0 & !X1, 차단 X2처럼 입력하세요. !는 반전, &는 모두, |는 하나 이상입니다. 차단되면 즉시 꺼지고 시간이 초기화됩니다.",
+            "scan" => "조건 코일의 가상 시간을 1~60000ms 진행합니다. 대기 단계는 가상 시간을 바꾸지 않습니다.",
             "wait" => "다음 단계까지 1~60000ms 기다립니다.",
             _ => "이 시험 내에서만 적용합니다."
         };
@@ -196,9 +201,10 @@ public partial class ScenarioEditor
     private void ChoiceChanged(object sender,SelectionChangedEventArgs e) => UpdateTime();
     private void UpdateTime()
     {
-        bool enabled=Kind is "wait" or "expect" or "error" || Kind=="fault" && SelectedChoice=="Delay";
+        bool enabled=Kind is "wait" or "expect" or "error" or "coil" or "scan" || Kind=="fault" && SelectedChoice=="Delay";
         TimePanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         TimeLabel.Content = Kind=="wait" ? "대기 시간(ms)" :
+            Kind=="coil" ? "켜짐 지연(ms, 기본 0)" : Kind=="scan" ? "진행 시간(ms)" :
             Kind=="fault" ? "지연 시간(ms, 비우면 현재 설정 유지)" : "응답 제한(ms, 기본 1500)";
     }
 
@@ -215,7 +221,7 @@ public partial class ScenarioEditor
             var next=document.DeepClone().AsObject();
             var steps=next["steps"]!.AsArray();
             string value=Choice.Visibility==Visibility.Visible ? SelectedChoice : StepValue.Text;
-            var fields=new StepFields(Kind,StepAddress.Text,value,StepTime.Text.Trim());
+            var fields=new StepFields(Kind,StepAddress.Text,value,StepTime.Text.Trim(),Kind=="coil" ? StepBlock.Text : "");
             if (adding) steps.Insert(editIndex,fields.Encode(ModbusPreset));
             else
             {

@@ -74,7 +74,7 @@ internal static class Scenario
                             budget += check.Timeout;
                             checks++;
                             break;
-                        case "mode" or "fault" or "demo" or "set" or "clear" or "failCoil":
+                        case "mode" or "fault" or "demo" or "set" or "clear" or "failCoil" or "coil" or "scan":
                             preview.Execute(item,preflight:true);
                             break;
                         default: throw new FormatException("Unknown scenario operation");

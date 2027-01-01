@@ -96,7 +96,8 @@ public partial class ScenarioEditor : UserControl
         using var stream = typeof(ScenarioEditor).Assembly.GetManifestResourceStream(key+".json")
             ?? throw new InvalidOperationException("예제를 찾을 수 없습니다.");
         using var reader = new StreamReader(stream);
-        Replace(key switch { "servo"=>"서보 예제", "diagnostics"=>"통신 진단 예제", "modbus"=>"Modbus 예제", _=>"모니터 예제" }, reader.ReadToEnd());
+        Replace(key switch { "servo"=>"서보 예제", "diagnostics"=>"통신 진단 예제", "modbus"=>"Modbus 예제",
+            "logic"=>"조건 코일 예제", _=>"모니터 예제" }, reader.ReadToEnd());
     }
 
     private void Example(object sender, RoutedEventArgs e)

@@ -38,8 +38,9 @@ jobs:
           python -B tests/rules_smoke.py "$env:RUNNER_TEMP/rules" $cli
           python -B tests/modbus_smoke.py $cli
           python -B tests/wire_smoke.py $cli
-          foreach ($case in 'monitor','servo','diagnostics','modbus','module') {
+          foreach ($case in 'monitor','servo','diagnostics','modbus','module','logic') {
             & $cli run --file "$env:RUNNER_TEMP/portable/examples/$case.json"
+            if ($LASTEXITCODE) { throw "Failed example $case" }
           }
           # Pin both clients to reviewed public packages, including on pull requests.
           $clients = @(

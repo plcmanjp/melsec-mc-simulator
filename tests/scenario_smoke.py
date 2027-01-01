@@ -39,6 +39,32 @@ def main():
                  {"op":"expect","address":f"U1\\G{head}","values":bits},preset=preset))
     timeout = {"op":"expect","address":"D1","error":"timeout","timeoutMs":100}
     good = {"op":"expect","address":"D1","values":[0]}
+    coil = {"op":"coil","address":"M10","when":"X0 & !X1 | X3","block":"X2","delayMs":500}
+    scan = {"op":"scan","ms":500}
+    for preset in ("q","iqr","iqr-compat"):
+        plan = json.loads((Path(__file__).parents[1]/"examples/logic.json").read_text(encoding="utf8"))
+        result = run(dict(plan,preset=preset))
+        assert result["passed"] == 6 and result["status"]["writeRequests"] == 0
+        print("PASS",preset,"contact logic, 499/500 ms, interlock and reset")
+    out = {"op":"expect","address":"M10","values":[0,1]}
+    run(case(coil,dict(coil,address="M11",when="X0",delayMs=0),
+             {"op":"set","values":{"X0":1}},{"op":"wait","ms":30},out,
+             dict(scan,ms=499),out,{"op":"set","values":{"X0":0}},
+             {"op":"set","values":{"X0":1}},dict(scan,ms=1),out,
+             {"op":"clear"},dict(out,values=[0,0]),coil,dict(out,values=[0,0])))
+    for steps in [
+            [scan], [coil,dict(scan,ms=0)], [coil,dict(scan,ms=60001)],
+            [coil,dict(coil,address="m010")], [coil,{"op":"set","values":{"M010":1}}],
+            [coil,dict(coil,address="M1",when="M10")], [coil,dict(coil,address="X2")],
+            [dict(coil,when="M11"),dict(coil,address="M11")],
+            [dict(coil,when="M10")], [dict(coil,block="M10")], [dict(coil,address="D0")],
+            [dict(coil,when="D0")], [dict(coil,when="X0 || X1")], [dict(coil,block="")],
+            [dict(coil,delayMs=-1)], [dict(coil,delayMs=60001)], [dict(coil,when="X1000000")],
+            [coil,{"op":"demo","enabled":True}], [{"op":"demo","enabled":True},coil]]:
+        assert run(case(*steps,good),2)["error"] == "invalid_scenario"
+    for preset in ("qd77ms4","rd77ms2","modbus-tcp"):
+        assert "Step 1" in run(case(coil,good,preset=preset),2)["message"]
+    print("PASS independent coils, clear, ordinary wait, malformed plans and preset restrictions")
     stress = run(case({"op":"fault","value":"Delay","delayMs":30000},*([timeout]*18),
                       {"op":"fault","value":"None"},good,dict(timeout,error="disconnect")),1)
     assert stress["passed"] == 19 and stress["results"][-1]["actual"]["values"] == [0]
